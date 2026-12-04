@@ -7,31 +7,15 @@ const express = require('express');
 
 require('./db'); // открытие БД + создание схемы
 
-const { STATUSES, CATEGORIES, LABELS, FLOW, BACK } = require('./src/constants');
+const { bootstrap, getTrip, AppError } = require('./src/api/read');
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
 
 /* Диспетчер API. Аналог объекта API в Code.gs: один вход, методы добавляются по шагам миграции. */
 const API = {
-  bootstrap: {
-    fn: () => {
-      /* Заглушка ШАГА 1: структура снапшота та же, что в bootstrap_() Code.gs.
-         Наполняется реальными данными в ШАГЕ 2. */
-      const trans = {}, reqMap = {};
-      STATUSES.forEach(st => { trans[st] = []; reqMap[st] = {}; });
-      return {
-        today: new Date().toISOString().slice(0, 10),
-        labels: LABELS, statuses: STATUSES, categories: CATEGORIES,
-        trips: [], trash: [], clients: [], logists: [], filters: [],
-        payments: [], history: [], tasks: [],
-        trans, reqMap,
-        settings: { backupOn: false, summaryOn: false, summaryEmail: '', summaryTime: '06:40',
-          summarySkipOff: true, signature: '', timezone: 'UTC+3 (МСК)', holidays: { off: [], on: [] } },
-        lastUi: null
-      };
-    }
-  }
+  bootstrap: { fn: bootstrap },
+  getTrip:   { fn: getTrip }
 };
 
 const ok = data => ({ ok: true, data });
@@ -45,8 +29,12 @@ app.post('/api', (req, res) => {
     const data = def.fn(payload || {}) || null;
     res.json(ok(data));
   } catch (e) {
-    console.error('[api:' + method + ']', e.stack || e);
-    res.json(fail('Внутренняя ошибка: ' + (e && e.message ? e.message : e)));
+    if (!(e instanceof AppError)) console.error('[api:' + method + ']', e.stack || e);
+    res.json(fail(
+      e instanceof AppError ? e.message : 'Внутренняя ошибка: ' + (e && e.message ? e.message : e),
+      e instanceof AppError ? e.missing : null,
+      e instanceof AppError ? e.code : null
+    ));
   }
 });
 

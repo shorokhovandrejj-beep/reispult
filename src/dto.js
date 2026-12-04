@@ -1,0 +1,90 @@
+'use strict';
+/* ============================== DTO и списки для клиента (перенос из Code.gs) ============================== */
+
+const { db, kvGet } = require('../db');
+const { round2 } = require('./util');
+const { makeWorkdayFns, addDays } = require('./dates');
+const { AppError } = require('./apperror');
+
+const workfns = makeWorkdayFns(kvGet);
+
+const docsState = t => {
+  if (t.docs_delivered_date) return 'Доставлены клиенту';
+  if (t.docs_received_date) return 'Получены от перевозчика';
+  return 'Не получены';
+};
+
+/* Срок оплаты = дата получения документов от перевозчика + отсрочка клиента
+   (календарные или рабочие дни — по настройке клиента). */
+function dueDate(t, c) {
+  if (!(t.docs_received_date && c)) return '';
+  const n = Number(c.deferral_days) || 0;
+  return c.deferral_type === 'working' ? workfns.addWorkDays(t.docs_received_date, n) : addDays(t.docs_received_date, n);
+}
+
+function tripDto(t, ctx) {
+  const c = ctx.cm[t.client_id], l = ctx.lm[t.logist_id], paid = ctx.paid[t.id] || 0;
+  const o = {};
+  Object.keys(t).forEach(k => { o[k] = t[k]; });
+  o.client_name = c ? c.name : '—';
+  o.client_inn = c ? c.inn : '';
+  o.client_state = c ? c.state : '';
+  o.logist_name = l ? l.name : '';
+  o.paid = paid;
+  o.balance = round2((Number(t.tariff) || 0) - paid);
+  o.docs_state = docsState(t);
+  o.due_date = dueDate(t, c);
+  o.locked = t.status === 'Оплачен';
+  o.rev = Number(t.rev) || 0;
+  return o;
+}
+
+const clientDto = c => ({
+  id: c.id, name: c.name, inn: c.inn, emails: c.emails ? c.emails.split(';').filter(Boolean) : [],
+  deferral_days: c.deferral_days, deferral_type: c.deferral_type === 'working' ? 'working' : 'calendar', state: c.state
+});
+
+const logistDto = l => ({ id: l.id, name: l.name, phone: l.phone, email: l.email, state: l.state });
+const payDto = x => ({ id: x.id, trip_id: x.trip_id, amount: x.amount, date: x.date });
+const histDto = h => ({ trip_id: h.trip_id, from: h.from_status, to: h.to_status, source: h.source, at: h.at });
+
+function taskDto(x, tnum) {
+  const t = x.trip_id ? tnum[x.trip_id] : null;
+  return { id: x.id, trip_id: x.trip_id, trip_number: t ? t.number : null, title: x.title, note: x.note,
+    due_date: x.due_date, status: x.status === 'done' ? 'done' : 'open', created_at: x.created_at, done_at: x.done_at };
+}
+
+function tasksList(ctx) {
+  const tnum = {};
+  ctx.trips.forEach(t => { tnum[t.id] = t; });
+  return db.prepare('SELECT * FROM tasks').all()
+    .filter(x => !x.trip_id || ctx.live[x.trip_id])
+    .map(x => taskDto(x, tnum));
+}
+
+function trashList(ctx) {
+  return ctx.trash.map(t => ({
+    id: t.id, number: t.number, client_name: ctx.cm[t.client_id] ? ctx.cm[t.client_id].name : '—',
+    from_city: t.from_city, to_city: t.to_city, tariff: t.tariff, deleted_at: t.deleted_at
+  }));
+}
+
+const safeJson_ = s => { try { return JSON.parse(s); } catch (e) { return {}; } };
+
+const filtersList = () => db.prepare('SELECT * FROM filters').all()
+  .map(f => ({ id: f.id, name: f.name, params: safeJson_(f.params) }));
+
+function findTrip(id) {
+  const t = db.prepare("SELECT * FROM trips WHERE id = ? AND deleted_at = ''").get(id);
+  if (!t) throw new AppError('Рейс не найден (возможно, удалён или в корзине).');
+  return t;
+}
+
+function findAnyTrip(id) {
+  return db.prepare('SELECT * FROM trips WHERE id = ?').get(id) || null;
+}
+
+module.exports = {
+  docsState, dueDate, tripDto, clientDto, logistDto, payDto, histDto, taskDto,
+  tasksList, trashList, filtersList, findTrip, findAnyTrip
+};
