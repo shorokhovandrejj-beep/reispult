@@ -12,6 +12,7 @@ const trips = require('./src/api/trips');
 const payments = require('./src/api/payments');
 const tasks = require('./src/api/tasks');
 const dirs = require('./src/api/dirs');
+const reports = require('./src/api/reports');
 const { delta } = require('./src/api/read');
 const { AppError } = require('./src/apperror');
 
@@ -50,7 +51,17 @@ const API = {
   deleteFilter: { fn: dirs.deleteFilter, write: true, delta: () => ({ filters: true }) },
   saveSettings: { fn: dirs.saveSettings, write: true },
   saveLastUi:   { fn: dirs.saveLastUi,   write: true },
-  settingsInfo: { fn: dirs.settingsInfo }
+  settingsInfo: { fn: dirs.settingsInfo },
+
+  dashboard:      { fn: reports.dashboard },
+  analytics:      { fn: reports.analytics },
+  finance:        { fn: reports.finance },
+  tripLog:        { fn: reports.tripLog },
+  journal:        { fn: reports.journal },
+  reminder:       { fn: reports.reminder },
+  summaryPreview: { fn: reports.summaryPreview },
+  sendSummaryNow: { fn: reports.sendSummaryNow },
+  backupNow:      { fn: reports.backupNow }
 };
 
 const ok = data => ({ ok: true, data });
