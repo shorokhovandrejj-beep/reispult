@@ -1,16 +1,18 @@
 'use strict';
-/* ============================== SQLite: подключение и схема ============================== */
+/* ============================== SQLite: подключение и схема ==============================
+   Используется встроенный в Node.js модуль node:sqlite (Node 22.5+),
+   чтобы проект собирался на Windows без компиляторов и Visual Studio. */
 
 const fs = require('fs');
 const path = require('path');
-const Database = require('better-sqlite3');
+const { DatabaseSync } = require('node:sqlite');
 
 const dbPath = process.env.DB_PATH || './data/reispult.db';
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
-const db = new Database(dbPath);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+const db = new DatabaseSync(dbPath);
+db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA foreign_keys = ON;');
 
 /* Схема 1:1 со SCHEMA из Code.gs (листы Таблицы -> таблицы SQLite).
    Текстовые даты 'yyyy-MM-dd' и метки времени 'yyyy-MM-dd HH:mm:ss' сохраняем
@@ -155,4 +157,17 @@ const kvSet = (key, value) => {
     .run(key, String(value === undefined || value === null ? '' : value));
 };
 
-module.exports = { db, kvGet, kvSet };
+/* Обёртка транзакции (аналог db.transaction в better-sqlite3). */
+const tx = fn => {
+  db.exec('BEGIN');
+  try {
+    const r = fn();
+    db.exec('COMMIT');
+    return r;
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch (e2) { /* уже откатано */ }
+    throw e;
+  }
+};
+
+module.exports = { db, kvGet, kvSet, tx };
