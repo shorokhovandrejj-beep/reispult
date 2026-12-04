@@ -9,6 +9,9 @@ require('./db'); // открытие БД + создание схемы
 
 const read = require('./src/api/read');
 const trips = require('./src/api/trips');
+const payments = require('./src/api/payments');
+const tasks = require('./src/api/tasks');
+const dirs = require('./src/api/dirs');
 const { delta } = require('./src/api/read');
 const { AppError } = require('./src/apperror');
 
@@ -29,7 +32,25 @@ const API = {
   deleteTrip:  { fn: trips.deleteTrip,  write: true, delta: (p, r) => ({ remove: [r.id], trash: true, tasks: true }) },
   restoreTrip: { fn: trips.restoreTrip, write: true, delta: (p, r) => ({ trips: [r.id], payments: true, history: true, trash: true, tasks: true }) },
   purgeTrip:   { fn: trips.purgeTrip,   write: true, delta: () => ({ trash: true, tasks: true }) },
-  emptyTrash:  { fn: trips.emptyTrash,  write: true, delta: () => ({ trash: true, tasks: true }) }
+  emptyTrash:  { fn: trips.emptyTrash,  write: true, delta: () => ({ trash: true, tasks: true }) },
+
+  addPayment:    { fn: payments.addPayment,    write: true, delta: (p, r) => ({ trips: [r.trip_id], payments: true, history: true }) },
+  updatePayment: { fn: payments.updatePayment, write: true, delta: (p, r) => ({ trips: [r.trip_id], payments: true, history: true }) },
+  deletePayment: { fn: payments.deletePayment, write: true, delta: (p, r) => ({ trips: [r.trip_id], payments: true, history: true }) },
+
+  saveTask:   { fn: tasks.saveTask,   write: true, delta: () => ({ tasks: true }) },
+  toggleTask: { fn: tasks.toggleTask, write: true },
+  deleteTask: { fn: tasks.deleteTask, write: true, delta: () => ({ tasks: true }) },
+
+  saveClient:   { fn: dirs.saveClient,   write: true, delta: (p, r) => ({ clients: true, clientTrips: r.id }) },
+  saveLogist:   { fn: dirs.saveLogist,   write: true, delta: (p, r) => ({ logists: true, logistTrips: r.id }) },
+  savePlan:     { fn: dirs.savePlan,     write: true },
+  savePlans:    { fn: dirs.savePlans,    write: true },
+  saveFilter:   { fn: dirs.saveFilter,   write: true, delta: () => ({ filters: true }) },
+  deleteFilter: { fn: dirs.deleteFilter, write: true, delta: () => ({ filters: true }) },
+  saveSettings: { fn: dirs.saveSettings, write: true },
+  saveLastUi:   { fn: dirs.saveLastUi,   write: true },
+  settingsInfo: { fn: dirs.settingsInfo }
 };
 
 const ok = data => ({ ok: true, data });
