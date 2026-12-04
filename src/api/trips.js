@@ -1,0 +1,211 @@
+'use strict';
+/* ============================== Рейсы: запись (перенос Code.gs: РЕЙСЫ + КОРЗИНА) ============================== */
+
+const { db, kvGet, kvSet } = require('../../db');
+const { LABELS, EDITABLE, DATE_FIELDS, CATEGORIES, BASE_REQ } = require('../constants');
+const { AppError } = require('../apperror');
+const { round2, str, newId } = require('../util');
+const { nowStr, todayStr } = require('../dates');
+const { findTrip, findAnyTrip } = require('../dto');
+const { allowedTargets, requiredKeys, requiredForStatus, missing, checkRev } = require('../rules');
+const { log, nameOf, diffTrip, addHistory } = require('../journal');
+
+const TRIP_COLS = ['id', 'number', 'client_id', 'category', 'logist_id', 'from_city', 'via_points', 'to_city',
+  'load_date', 'unload_date', 'tariff', 'order_no', 'carrier', 'driver', 'truck', 'trailer',
+  'assignment_no', 'assignment_date', 'etrn_no', 'etrn_date', 'docs_received_date', 'docs_delivered_date',
+  'invoice_no', 'note', 'status', 'created_at', 'updated_at', 'load_time', 'deleted_at', 'rev', 'cargo_no'];
+
+/* ---- валидация полей (аналог clean_) ---- */
+function clean(fields) {
+  const out = {};
+  EDITABLE.forEach(k => {
+    if (!fields || !(k in fields)) return;
+    let v = fields[k];
+    if (v === null || v === undefined) v = '';
+    if (k === 'tariff') {
+      if (v === '') { out[k] = ''; return; }
+      const n = Number(String(v).replace(/\s/g, '').replace(',', '.'));
+      if (!isFinite(n) || n < 0) throw new AppError('Тариф должен быть неотрицательным числом.');
+      out[k] = round2(n);
+      return;
+    }
+    v = String(v).trim();
+    if (DATE_FIELDS.indexOf(k) >= 0 && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new AppError('Неверный формат даты: ' + LABELS[k]);
+    if (k === 'load_time' && v && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new AppError('Время погрузки указывается как ЧЧ:ММ.');
+    if (k === 'category' && v && CATEGORIES.indexOf(v) < 0) throw new AppError('Неизвестная категория: ' + v);
+    out[k] = v;
+  });
+  return out;
+}
+
+/* ---- контроль ссылок и логики (аналог checkRefs_) ---- */
+function checkRefs(next, prev) {
+  if (next.client_id && (!prev || prev.client_id !== next.client_id)) {
+    const c = db.prepare('SELECT * FROM clients WHERE id = ?').get(next.client_id);
+    if (!c) throw new AppError('Клиент не найден в справочнике.');
+    if (c.state === 'archived') throw new AppError('Клиент «' + c.name + '» в архиве и недоступен для выбора.');
+  }
+  if (next.logist_id && (!prev || prev.logist_id !== next.logist_id)) {
+    const l = db.prepare('SELECT * FROM logists WHERE id = ?').get(next.logist_id);
+    if (!l) throw new AppError('Логист не найден в справочнике.');
+    if (l.state === 'archived') throw new AppError('Логист «' + l.name + '» в архиве и недоступен для выбора.');
+  }
+  if (next.load_date && next.unload_date && next.unload_date < next.load_date)
+    throw new AppError('Плановая выгрузка не может быть раньше даты погрузки.');
+}
+
+/* п. 3.2: у собственного транспорта логист очищается и не восстанавливается. */
+const applyCategoryRule = next => { if (next.category === 'Собственный') next.logist_id = ''; };
+
+/* Номера не переиспользуются после удаления (аналог nextNumber_ + TRIP_SEQ). */
+function nextNumber() {
+  const max = Number(db.prepare('SELECT MAX(number) AS m FROM trips').get().m) || 0;
+  const seq = Math.max(Number(kvGet('TRIP_SEQ') || 0), max) + 1;
+  kvSet('TRIP_SEQ', seq);
+  return seq;
+}
+
+/* Единая запись рейса: увеличивает версию (rev) — на ней строится защита от одновременной правки. */
+function writeTrip(t) {
+  t.rev = (Number(t.rev) || 0) + 1;
+  t.updated_at = nowStr();
+  const updatable = TRIP_COLS.filter(c => c !== 'id');
+  db.prepare('UPDATE trips SET ' + updatable.map(c => c + ' = ?').join(', ') + ' WHERE id = ?')
+    .run(...updatable.map(c => t[c] === undefined ? '' : t[c]), t.id);
+  return t;
+}
+
+/* ---- черновик ---- */
+function createTrip(p) {
+  const f = clean(p.fields);
+  const miss = missing(f, BASE_REQ);
+  if (miss.length) throw new AppError('Заполните обязательные поля для черновика.', miss);
+  applyCategoryRule(f);
+  if (!f.load_time) f.load_time = '12:00'; // время погрузки по умолчанию
+  checkRefs(f, null);
+  const t = { id: newId(), number: nextNumber(), status: 'Черновик', created_at: nowStr(), updated_at: nowStr(), deleted_at: '', rev: 1 };
+  TRIP_COLS.forEach(c => { if (t[c] === undefined) t[c] = f[c] !== undefined ? f[c] : ''; });
+  t.tariff = t.tariff === '' ? 0 : Number(t.tariff);
+  db.prepare('INSERT INTO trips (' + TRIP_COLS.join(',') + ') VALUES (' + TRIP_COLS.map(() => '?').join(',') + ')')
+    .run(...TRIP_COLS.map(c => t[c]));
+  addHistory(t.id, '', 'Черновик', 'создание');
+  log('Рейс', t.id, t.id, 'создание', [{ field: 'Рейс', old: '', nw: '№' + t.number + ' · ' + nameOf('client_id', t.client_id) + ' · ' + t.from_city + ' → ' + t.to_city }]);
+  return { id: t.id, number: t.number };
+}
+
+/* ---- сохранение карточки ---- */
+function updateTrip(p) {
+  const t = findTrip(p.id);
+  if (t.status === 'Оплачен') throw new AppError('Рейс оплачен: редактирование заблокировано.');
+  checkRev(t, p);
+  const f = clean(p.fields);
+  const next = Object.assign({}, t, f);
+  applyCategoryRule(next);
+  if (!next.load_time) next.load_time = '12:00';
+  const miss = missing(next, requiredForStatus(next));
+  if (miss.length) throw new AppError('Заполните обязательные поля.', miss);
+  checkRefs(next, t);
+  const tariffChanged = f.tariff !== undefined && f.tariff !== t.tariff;
+  const changes = diffTrip(t, next);
+  writeTrip(next);
+  if (changes.length) log('Рейс', t.id, t.id, 'изменение', changes);
+  if (tariffChanged) autoPaid(t.id);
+  return { id: t.id };
+}
+
+/* ---- смена статуса ---- */
+function changeStatus(p) {
+  const t = findTrip(p.id), to = p.to;
+  if (to === 'Оплачен') throw new AppError('Статус «Оплачен» устанавливается автоматически при полной оплате.');
+  if (allowedTargets(t.status).indexOf(to) < 0) throw new AppError('Переход «' + t.status + '» → «' + to + '» не разрешён.');
+  checkRev(t, p);
+  const next = Object.assign({}, t, t.status === 'Оплачен' ? {} : clean(p.fields));
+  applyCategoryRule(next);
+  const miss = missing(next, requiredKeys(t.status, to, next.category));
+  if (miss.length) throw new AppError('Для перехода «' + t.status + '» → «' + to + '» не хватает данных.', miss);
+  checkRefs(next, t);
+  /* Допущение оригинала: если дата получения документов не указана — берём сегодняшнюю. */
+  if (['Документы получены', 'Отправлен клиенту', 'Ожидание оплаты'].indexOf(to) >= 0 && !next.docs_received_date) next.docs_received_date = todayStr();
+  next.status = to;
+  const changes = diffTrip(t, next);
+  writeTrip(next);
+  addHistory(t.id, t.status, to, 'ручной');
+  log('Рейс', t.id, t.id, 'статус', [{ field: 'Статус', old: t.status, nw: to }].concat(changes));
+  return { id: t.id, status: to };
+}
+
+/* ---- «Оплачен» ставится автоматически при полной оплате ---- */
+function autoPaid(tripId) {
+  const t = findTrip(tripId);
+  if (t.status === 'Оплачен' || t.status === 'Черновик') return false;
+  const paid = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE trip_id = ?').get(tripId).s;
+  if (Number(t.tariff) > 0 && round2(paid) >= Number(t.tariff)) {
+    const from = t.status;
+    t.status = 'Оплачен';
+    writeTrip(t);
+    addHistory(tripId, from, 'Оплачен', 'авто');
+    log('Рейс', tripId, tripId, 'статус (авто)', [{ field: 'Статус', old: from, nw: 'Оплачен' }]);
+    return true;
+  }
+  return false;
+}
+
+/* ---- корзина ---- */
+function deleteTrip(p) {
+  if (p.confirm !== true) throw new AppError('Требуется подтверждение удаления.');
+  const t = findTrip(p.id);
+  checkRev(t, p);
+  t.deleted_at = nowStr();
+  writeTrip(t);
+  log('Рейс', t.id, t.id, 'в корзину', [{ field: 'Рейс', old: '', nw: '№' + t.number }]);
+  return { id: t.id };
+}
+
+function restoreTrip(p) {
+  const t = findAnyTrip(p.id);
+  if (!t || !t.deleted_at) throw new AppError('Рейс не найден в корзине.');
+  t.deleted_at = '';
+  writeTrip(t);
+  log('Рейс', t.id, t.id, 'восстановление', [{ field: 'Рейс', old: '', nw: '№' + t.number }]);
+  return { id: t.id };
+}
+
+function purgeMany(trips) {
+  if (!trips.length) return;
+  const ids = trips.map(t => t.id);
+  const ph = ids.map(() => '?').join(',');
+  db.prepare('DELETE FROM payments WHERE trip_id IN (' + ph + ')').run(...ids);
+  db.prepare('DELETE FROM trip_history WHERE trip_id IN (' + ph + ')').run(...ids);
+  db.prepare('DELETE FROM tasks WHERE trip_id IN (' + ph + ')').run(...ids);
+  db.prepare('DELETE FROM trips WHERE id IN (' + ph + ')').run(...ids);
+  trips.forEach(t => log('Рейс', t.id, '', 'удалён навсегда', [{ field: 'Рейс', old: '', nw: '№' + t.number }]));
+}
+
+function purgeTrip(p) {
+  if (p.confirm !== true) throw new AppError('Требуется подтверждение.');
+  const t = findAnyTrip(p.id);
+  if (!t || !t.deleted_at) throw new AppError('Навсегда можно удалить только рейс из корзины.');
+  purgeMany([t]);
+  return { id: p.id };
+}
+
+function emptyTrash(p) {
+  if (p.confirm !== true) throw new AppError('Требуется подтверждение.');
+  const list = db.prepare("SELECT * FROM trips WHERE deleted_at <> ''").all();
+  purgeMany(list);
+  return { count: list.length };
+}
+
+/* ---- предпросмотр перехода (какие поля нужны) ---- */
+function transitionCheck(p) {
+  const t = findTrip(p.id);
+  if (!allowedTargets(t.status).includes(p.to)) throw new AppError('Переход «' + t.status + '» → «' + p.to + '» не разрешён.');
+  const next = Object.assign({}, t, t.status === 'Оплачен' ? {} : clean(p.fields));
+  applyCategoryRule(next);
+  const keys = requiredKeys(t.status, p.to, next.category);
+  const values = {};
+  keys.forEach(k => { values[k] = next[k]; });
+  return { required: keys.map(k => ({ key: k, label: LABELS[k] })), values };
+}
+
+module.exports = { createTrip, updateTrip, changeStatus, deleteTrip, restoreTrip, purgeTrip, emptyTrash, transitionCheck, autoPaid, clean, checkRefs, applyCategoryRule, nextNumber, writeTrip, purgeMany };
