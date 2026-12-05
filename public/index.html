@@ -1033,10 +1033,10 @@ function renderTable() {
     $('#twrap').innerHTML = '<table class="tbl main"><colgroup>' + COLS.map(c => '<col' + (c.k === 'route' ? ' class="rcol"' : c.k === 'driver' ? ' class="vcol"' : '') + (c.w ? ' style="width:' + c.w + 'px"' : '') + '>').join('') + '</colgroup><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table>' + more;
   }
   $('#cnt').textContent = 'Показано рейсов: ' + shown.length + ' из ' + rows.length + (rows.length !== S.d.trips.length ? ' (всего ' + S.d.trips.length + ')' : '') + (S.stamp ? ' · обновлено в ' + S.stamp : '');
-  S.selEl = null;
+  S.selEl = S.sel ? $('#twrap [data-id="' + S.sel + '"]') : null;
 }
 function markSel() {
-  if (S.selEl) S.selEl.classList.remove('sel');
+  $$('#twrap .sel').forEach(e => e.classList.remove('sel'));
   S.selEl = S.sel ? $('#twrap [data-id="' + S.sel + '"]') : null;
   if (S.selEl) S.selEl.classList.add('sel');
 }
