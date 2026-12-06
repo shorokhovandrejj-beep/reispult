@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>РейсПульт</title>
+<title>RUTEMO</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -493,7 +493,7 @@ button.arow:hover{background:var(--fill)}
 <body>
 <div id="prog"></div>
 <header class="top">
-  <div class="brand"><i></i><span>РейсПульт</span></div>
+  <div class="brand"><i></i><span>RUTEMO</span></div>
   <nav class="nav" id="nav">
     <button data-v="dash">Дашборд</button>
     <button data-v="disp" class="on">Диспетчерская</button>
@@ -1919,7 +1919,7 @@ function renderSet() {
     '<label class="fld"><span>Время отправки</span><input type="time" id="sT" value="' + esc(s.summaryTime) + '"></label></div>' +
     '<label class="switch" style="margin-top:12px"><input type="checkbox" id="sSk"' + (s.summarySkipOff ? ' checked' : '') + '><span>Не отправлять в нерабочие дни (по календарю ниже)</span></label>' +
     '<div class="row" style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap"><button class="btn" id="sTest">Отправить пробное письмо</button><span class="statline" id="sumInfo"></span></div></div>' +
-    '<div class="panel"><h3>Резервная копия на Google Диск</h3><p class="note" style="margin:0 0 12px">Каждую ночь (около 03:00) создаётся копия всей таблицы в папке «РейсПульт — резервные копии». Хранятся 30 последних копий.</p>' +
+    '<div class="panel"><h3>Резервная копия</h3><p class="note" style="margin:0 0 12px">Кнопка «Сделать копию сейчас» сохраняет файл базы данных в папку backups рядом с программой. Хранятся 30 последних копий. Автоматическое копирование по расписанию будет включено после переноса на сервер.</p>' +
     '<label class="switch"><input type="checkbox" id="bOn"' + (s.backupOn ? ' checked' : '') + '><span>Делать ежедневную копию</span></label>' +
     '<div class="row" style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap"><button class="btn" id="bNow">Сделать копию сейчас</button><span class="statline" id="bakInfo"></span></div></div>' +
     '<div class="panel"><h3>Календарь нерабочих дней</h3><p class="note" style="margin:0 0 12px">На него опираются рабочие дни в отсрочке клиентов, прогнозы и сводка. Выходные (сб, вс) учитываются автоматически — добавляйте праздники и переносы.</p>' +
@@ -1996,7 +1996,7 @@ window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault()
 (async function init() {
   const r = await api('bootstrap');
   if (!r.ok) {
-    document.body.innerHTML = '<div class="fatal"><b>Не удалось загрузить РейсПульт</b>' + errHtml(r) + '<p class="note">Откройте редактор Apps Script, запустите функцию setup() и обновите страницу.</p></div>';
+    document.body.innerHTML = '<div class="fatal"><b>Не удалось загрузить RUTEMO</b>' + errHtml(r) + '<p class="note">Убедитесь, что сервер запущен (npm start в папке программы), и обновите страницу.</p></div>';
     return;
   }
   S.d = r.data; reindex(); S.stamp = hhmm();
