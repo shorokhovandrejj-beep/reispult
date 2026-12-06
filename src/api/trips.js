@@ -59,6 +59,19 @@ function checkRefs(next, prev) {
 /* п. 3.2: у собственного транспорта логист и перевозчик очищаются и не восстанавливаются. */
 const applyCategoryRule = next => { if (next.category === 'Собственный') { next.logist_id = ''; next.carrier_id = ''; } };
 
+/* ---- Документооборот: автопереходы по датам документов ----
+   Рейсы этих статусов контролируются в разделе «Документооборот»:
+   внесение даты получения документов от водителя переводит в «Документы получены»,
+   внесение даты отправки документов клиенту — в «Ожидание оплаты» (требует номер счёта). */
+const DOCFLOW_ST = ['Завершён', 'Ожидание документов', 'Документы получены', 'Отправлен клиенту'];
+function docsAutoAdvance(prev, next) {
+  const recv = !prev.docs_received_date && !!next.docs_received_date;
+  const deliv = !prev.docs_delivered_date && !!next.docs_delivered_date;
+  if (deliv && DOCFLOW_ST.indexOf(prev.status) >= 0) return 'Ожидание оплаты';
+  if (recv && ['Завершён', 'Ожидание документов'].indexOf(prev.status) >= 0) return 'Документы получены';
+  return null;
+}
+
 /* Номера не переиспользуются после удаления (аналог nextNumber_ + TRIP_SEQ). */
 function nextNumber() {
   const max = Number(db.prepare('SELECT MAX(number) AS m FROM trips').get().m) || 0;
@@ -107,14 +120,18 @@ function updateTrip(p) {
   Object.assign(next, resolveTripFleet(p.fields, t)); // справочники: id + снапшот + сброс ссылки при ручном тексте
   applyCategoryRule(next);
   if (!next.load_time) next.load_time = '12:00';
+  const autoTo = docsAutoAdvance(t, next); // документы: даты определяют статус
+  if (autoTo) next.status = autoTo;
   const miss = missing(next, requiredForStatus(next));
-  if (miss.length) throw new AppError('Заполните обязательные поля.', miss);
+  if (miss.length) throw new AppError(autoTo === 'Ожидание оплаты' ? 'Для перевода в «Ожидание оплаты» заполните обязательные поля.' : 'Заполните обязательные поля.', miss);
   checkRefs(next, t);
   const tariffChanged = f.tariff !== undefined && f.tariff !== t.tariff;
   const changes = diffTrip(t, next);
   writeTrip(next);
   recordCombo(next);
-  if (changes.length) log('Рейс', t.id, t.id, 'изменение', changes);
+  const logRows = autoTo ? [{ field: 'Статус', old: t.status, nw: autoTo }].concat(changes) : changes;
+  if (logRows.length) log('Рейс', t.id, t.id, 'изменение', logRows);
+  if (autoTo) addHistory(t.id, t.status, autoTo, 'авто');
   if (tariffChanged) autoPaid(t.id);
   return { id: t.id };
 }

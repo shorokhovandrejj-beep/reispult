@@ -287,15 +287,8 @@ const fmtMoney = n => {
 };
 const fmtDate = d => d ? d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4) : '';
 
-function reminder(p) {
-  const ctx = loadCtx(), today = todayStr();
-  const c = ctx.cm[p.client_id];
-  if (!c) throw new AppError('Клиент не найден.');
-  const open = openRecv(ctx, today).filter(x => x.t.client_id === c.id);
-  const items = open.filter(x => x.over !== null && x.over > 0);
-  if (p.trip_id) { const one = open.filter(x => x.t.id === p.trip_id)[0]; if (one && items.indexOf(one) < 0) items.push(one); }
-  if (!items.length) throw new AppError('У клиента «' + c.name + '» нет просроченных рейсов с неоплаченным остатком.');
-  items.sort((a, b) => (b.over || 0) - (a.over || 0));
+/* ---- Общий механизм письма-напоминания (используется «Напоминанием» по клиенту и «По неоплаченным») ---- */
+function reminderText(items, today) {
   let total = 0;
   const lines = items.map((x, i) => {
     total += x.bal;
@@ -307,8 +300,42 @@ function reminder(p) {
   const sig = getSettings().signature || 'С уважением,';
   const body = 'Добрый день!\n\nНаправляем сведения о неоплаченных рейсах по состоянию на ' + fmtDate(today) + ':\n\n' + lines.join('\n') +
     '\n\nИтого к оплате: ' + fmtMoney(total) + '.\n\nПросим произвести оплату в ближайшее время. Если платёж уже отправлен, пожалуйста, пришлите платёжное поручение — мы сверим данные.\n\n' + sig;
-  return { client: c.name, to: c.emails ? c.emails.split(';').filter(Boolean) : [], subject: 'Напоминание об оплате · ' + c.name + ' · ' + fmtMoney(total),
-    body: body, total: round2(total), count: items.length };
+  return { body: body, total: round2(total) };
+}
+const reminderMail = (c, txt) => ({ to: c.emails ? c.emails.split(';').filter(Boolean) : [],
+  subject: 'Напоминание об оплате · ' + c.name + ' · ' + fmtMoney(txt.total), body: txt.body });
+
+function reminder(p) {
+  const ctx = loadCtx(), today = todayStr();
+  const c = ctx.cm[p.client_id];
+  if (!c) throw new AppError('Клиент не найден.');
+  const open = openRecv(ctx, today).filter(x => x.t.client_id === c.id);
+  const items = open.filter(x => x.over !== null && x.over > 0);
+  if (p.trip_id) { const one = open.filter(x => x.t.id === p.trip_id)[0]; if (one && items.indexOf(one) < 0) items.push(one); }
+  if (!items.length) throw new AppError('У клиента «' + c.name + '» нет просроченных рейсов с неоплаченным остатком.');
+  items.sort((a, b) => (b.over || 0) - (a.over || 0));
+  const txt = reminderText(items, today);
+  const mail = reminderMail(c, txt);
+  return { client: c.name, to: mail.to, subject: mail.subject, body: mail.body, total: txt.total, count: items.length };
+}
+
+/* ---- «По неоплаченным»: все неоплаченные рейсы, сгруппированные по клиентам ---- */
+function unpaidDigest() {
+  const ctx = loadCtx(), today = todayStr();
+  const by = new Map();
+  openRecv(ctx, today).forEach(x => {
+    if (!by.has(x.t.client_id)) by.set(x.t.client_id, { c: x.c, items: [] });
+    by.get(x.t.client_id).items.push(x);
+  });
+  const clients = [];
+  by.forEach(({ c, items }) => {
+    items.sort((a, b) => (b.over || 0) - (a.over || 0));
+    const txt = reminderText(items, today), mail = reminderMail(c, txt);
+    clients.push({ client_id: c.id, client: c.name, to: mail.to, subject: mail.subject, body: mail.body,
+      total: txt.total, count: items.length, overdue: items.filter(x => x.over !== null && x.over > 0).length });
+  });
+  clients.sort((a, b) => b.total - a.total);
+  return { today: today, clients: clients, total: round2(clients.reduce((s, x) => s + x.total, 0)) };
 }
 
 /* ============================== УТРЕННЯЯ СВОДКА ============================== */
@@ -389,4 +416,4 @@ function backupNow() {
   }
 }
 
-module.exports = { finance, dashboard, analytics, tripLog, journal, reminder, summaryPreview, sendSummaryNow, backupNow, buildSummary };
+module.exports = { finance, dashboard, analytics, tripLog, journal, reminder, unpaidDigest, summaryPreview, sendSummaryNow, backupNow, buildSummary };

@@ -67,6 +67,7 @@ const API = {
   tripLog:        { fn: reports.tripLog },
   journal:        { fn: reports.journal },
   reminder:       { fn: reports.reminder },
+  unpaidDigest:   { fn: reports.unpaidDigest },
   summaryPreview: { fn: reports.summaryPreview },
   sendSummaryNow: { fn: reports.sendSummaryNow },
   backupNow:      { fn: reports.backupNow }
