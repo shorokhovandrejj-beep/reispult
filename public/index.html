@@ -519,6 +519,7 @@ button.arow:hover{background:var(--fill)}
     <button data-v="dash">Дашборд</button>
     <button data-v="disp" class="on">Диспетчерская</button>
     <button data-v="docs">Документооборот</button>
+    <button data-v="pay">Контроль оплаты</button>
     <button data-v="cal">Календарь</button>
     <button data-v="tasks">Задачи<span class="nb hidden" id="taskBadge"></span></button>
     <button data-v="fin">Фин. контроль</button>
@@ -540,6 +541,7 @@ button.arow:hover{background:var(--fill)}
   <aside class="card" id="card"></aside>
 </section>
 <section class="view" id="v-docs" hidden></section>
+<section class="view" id="v-pay" hidden></section>
 <section class="view" id="v-cal" hidden></section>
 <section class="view" id="v-tasks" hidden></section>
 <section class="view" id="v-fin" hidden></section>
@@ -888,8 +890,8 @@ function cliHint(id) {
 }
 
 /* ============ Навигация ============ */
-const VIEWS = ['dash', 'disp', 'docs', 'cal', 'tasks', 'fin', 'an', 'dir', 'set'];
-const MORE_VIEWS = ['docs', 'cal', 'fin', 'an', 'dir', 'set'];
+const VIEWS = ['dash', 'disp', 'docs', 'pay', 'cal', 'tasks', 'fin', 'an', 'dir', 'set'];
+const MORE_VIEWS = ['docs', 'pay', 'cal', 'fin', 'an', 'dir', 'set'];
 function go(v) {
   S.view = v;
   $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -898,6 +900,7 @@ function go(v) {
   $('#todayCnt').hidden = v !== 'disp';
   if (v === 'dash') loadDash();
   if (v === 'docs') renderDocs();
+  if (v === 'pay') renderPay();
   if (v === 'cal') renderCal();
   if (v === 'tasks') renderTasks();
   if (v === 'fin') loadFin();
@@ -906,7 +909,7 @@ function go(v) {
   if (v === 'set') { S.setDraft = null; renderSet(); } // при входе всегда показываем сохранённые настройки
 }
 function moreSheet() {
-  const items = [['docs', 'Документооборот'], ['cal', 'Календарь погрузок'], ['fin', 'Фин. контроль'], ['an', 'Аналитика'], ['dir', 'Справочник'], ['set', 'Настройки']];
+  const items = [['docs', 'Документооборот'], ['pay', 'Контроль оплаты'], ['cal', 'Календарь погрузок'], ['fin', 'Фин. контроль'], ['an', 'Аналитика'], ['dir', 'Справочник'], ['set', 'Настройки']];
   const el = modal({ title: 'Разделы', body: items.map(i => '<button class="sheetbtn" data-go="' + i[0] + '">' + i[1] + '</button>').join(''), actions: [{ label: 'Закрыть', close: true }] });
   el.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { closeModal(); go(b.dataset.go); } });
 }
@@ -916,7 +919,7 @@ $('#bnav').addEventListener('click', e => {
   if (b.dataset.b === 'more') { moreSheet(); return; }
   go(b.dataset.b);
 });
-if (mq.addEventListener) mq.addEventListener('change', () => { if (!S.d) return; renderTable(); if (S.view === 'docs') renderDocs(); if (S.view === 'cal') renderCal(); if (S.view === 'dir') renderDir(); if (S.view === 'an') loadAn(); });
+if (mq.addEventListener) mq.addEventListener('change', () => { if (!S.d) return; renderTable(); if (S.view === 'docs') renderDocs(); if (S.view === 'pay') renderPay(); if (S.view === 'cal') renderCal(); if (S.view === 'dir') renderDir(); if (S.view === 'an') loadAn(); });
 $('#nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); });
 function showPanel() { document.body.classList.remove('card-hidden'); document.body.classList.add('card-open'); }
 async function newTripForm(prefill) {
@@ -1153,6 +1156,7 @@ function applyDelta(d) {
   if (bar) fillFilterBar(); else renderQuick();
   renderTable(); renderCounter(); renderBadge();
   if (S.view === 'docs') renderDocs();
+  if (S.view === 'pay') renderPay();
   if (S.view === 'dir') renderDir();
   if (S.view === 'tasks') renderTasks();
   if (S.view === 'cal') renderCal();
@@ -1164,6 +1168,7 @@ async function refreshAll() {
   S.d = r.data; reindex(); S.stamp = hhmm(); S.logCache = {}; S.cache = {};
   fillFilterBar(); renderTable(); renderCounter(); renderBadge();
   if (S.view === 'docs') renderDocs();
+  if (S.view === 'pay') renderPay();
   if (S.view === 'dir') renderDir();
   if (S.view === 'tasks') renderTasks();
   if (S.view === 'cal') renderCal();
@@ -1713,6 +1718,72 @@ $('#v-docs').addEventListener('click', async e => {
   }
   const send = e.target.closest('[data-docsend]');
   if (send) { e.stopPropagation(); sendDocsModal(send.dataset.docsend); return; }
+  const row = e.target.closest('.drow[data-id]');
+  if (row) openTrip(row.dataset.id);
+});
+
+/* ============ Контроль оплаты ============ */
+const PAY_STATUS = 'Ожидание оплаты';
+function payRows() {
+  return S.d.trips.filter(t => t.status === PAY_STATUS && (Number(t.balance) || 0) > 0)
+    .sort((x, y) => (x.due_date || '9999-99-99') < (y.due_date || '9999-99-99') ? -1 : 1); // ближайший срок сверху
+}
+/** Срок оплаты: просрочка / сегодня / сколько осталось (с учётом отсрочки клиента — due_date уже рассчитан на сервере). */
+function payChip(t, today) {
+  if (!t.due_date) return '<span class="pill">срок не определён</span>';
+  const n = daysDiff(today, t.due_date);
+  if (n < 0) return '<span class="pill bad">просрочка ' + plural(-n, 'день', 'дня', 'дней') + '</span>';
+  if (n === 0) return '<span class="pill warn">срок сегодня</span>';
+  if (n <= 3) return '<span class="pill warn">осталось ' + plural(n, 'день', 'дня', 'дней') + '</span>';
+  return '<span class="pill acc">осталось ' + plural(n, 'день', 'дня', 'дней') + '</span>';
+}
+function payRow(t, today) {
+  return '<div class="drow" data-id="' + t.id + '">' +
+    '<div class="d1"><b class="n">№' + t.number + '</b>' + badge(t.status) + (t.invoice_no ? '<span class="sub">счёт ' + esc(t.invoice_no) + '</span>' : '') + '</div>' +
+    '<div class="d2">' + esc(t.client_name) + '<span class="sub"> · ' + esc(t.from_city) + ' → ' + esc(t.to_city) + '</span></div>' +
+    '<div class="d3"><span class="note" style="margin:0">' + money(t.tariff) + ' · оплачено ' + money(t.paid) + ' · <b>остаток ' + money(t.balance) + '</b></span>' + payChip(t, today) + '</div>' +
+    '<div class="d3"><span class="note" style="margin:0">Плановая дата оплаты: ' + fmtS(t.due_date) + '</span>' +
+      '<button class="btn sm" data-payremind="' + t.client_id + '" data-trip="' + t.id + '" title="Подготовить письмо-напоминание этому клиенту">' + ico('copy', 14) + 'Напомнить</button></div></div>';
+}
+function renderPay() {
+  const el = $('#v-pay'), today = todayMsk();
+  const rows = payRows();
+  const total = rows.reduce((s, t) => s + (Number(t.balance) || 0), 0);
+  const over = rows.filter(t => t.due_date && t.due_date < today);
+  const overSum = over.reduce((s, t) => s + (Number(t.balance) || 0), 0);
+  el.innerHTML = '<div class="wrap"><div class="pghead" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h1>Контроль оплаты</h1><span style="flex:1"></span>' +
+      '<button class="btn" id="unpaidBtn" title="Список неоплаченных рейсов по клиентам с текстами писем">По неоплаченным</button></div>' +
+    '<div class="tiles k3">' +
+      '<div class="tile' + (rows.length ? ' t-warn' : ' t-ok') + '"><span class="l">Рейсов в ожидании оплаты</span><span class="v">' + rows.length + '</span><span class="s">полностью оплаченные уходят сами</span></div>' +
+      '<div class="tile' + (rows.length ? ' t-warn' : '') + '"><span class="l">Остаток к получению</span><span class="v">' + money(total) + '</span><span class="s">по всем рейсам в списке</span></div>' +
+      '<div class="tile' + (over.length ? ' t-bad' : ' t-ok') + '"><span class="l">Просрочено</span><span class="v">' + money(overSum) + '</span><span class="s">' + (over.length ? cntW(over.length) : 'просроченных нет') + '</span></div>' +
+    '</div>' +
+    '<div class="panel" style="padding:14px 16px;margin-top:16px"><div class="pt">Рейсы в статусе «Ожидание оплаты»</div><div class="note">Плановая дата = дата получения документов + отсрочка клиента. Клик по рейсу открывает карточку, «Напомнить» готовит письмо клиенту.</div><div id="payList">' +
+      (rows.length ? rows.map(t => payRow(t, today)).join('') : '<div class="note" style="margin-top:10px">Нет рейсов в статусе «Ожидание оплаты». Они появятся здесь после отправки документов клиенту в разделе «Документооборот».</div>') +
+    '</div></div></div>';
+}
+/** «По неоплаченным»: дайджест по клиентам с готовыми письмами (тот же механизм, что и «Напоминание»). */
+async function unpaidModal() {
+  const r = await api('unpaidDigest');
+  if (!r.ok) { toast(r.error, 'err2'); return; }
+  const d = r.data;
+  if (!d.clients.length) { toast('Неоплаченных рейсов нет — все счета закрыты', 'ok'); return; }
+  const row = (label, id, val, multi) => '<div class="copybox"><div class="line"><label class="fld" style="flex:1"><span>' + label + '</span>' +
+    (multi ? '<textarea id="' + id + '" style="min-height:190px;font-weight:500" readonly>' + esc(val) + '</textarea>' : '<input id="' + id + '" readonly value="' + esc(val) + '">') + '</label>' +
+    '<button class="btn sm cp" data-cp="' + id + '" style="align-self:end">' + ico('copy', 14) + 'Копировать</button></div></div>';
+  const body = '<p class="note" style="margin:0 0 12px">Сегодня ' + fmtDate(d.today) + ' · клиентов: ' + d.clients.length + ' · общая сумма ' + money(d.total) + '. Для каждого клиента готовые «Кому / Тема / Текст» — скопируйте и вставьте в письмо.</p><div style="display:grid;gap:14px">' +
+    d.clients.map((c, i) => '<div class="panel" style="padding:12px 14px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px"><b>' + esc(c.client) + '</b>' +
+      '<span class="sub">' + cntW(c.count) + ' · ' + money(c.total) + (c.overdue ? ' · <span class="txt-bad">есть просрочка</span>' : '') + '</span></div>' +
+      row('Кому' + (c.to.length ? '' : ' (у клиента не указан email)'), 'uTo' + i, c.to.join('; '), false) +
+      row('Тема', 'uSub' + i, c.subject, false) +
+      row('Текст письма', 'uBody' + i, c.body, true) + '</div>').join('') + '</div>';
+  const el = modal({ title: 'По неоплаченным', xl: true, body, actions: [{ label: 'Закрыть', close: true }] });
+  el.addEventListener('click', e => { const b = e.target.closest('[data-cp]'); if (b) copyWithToast($('#' + b.dataset.cp, el).value, 'Скопировано'); });
+}
+$('#v-pay').addEventListener('click', e => {
+  if (e.target.closest('#unpaidBtn')) { unpaidModal(); return; }
+  const rem = e.target.closest('[data-payremind]');
+  if (rem) { e.stopPropagation(); remindModal(rem.dataset.payremind, rem.dataset.trip || ''); return; }
   const row = e.target.closest('.drow[data-id]');
   if (row) openTrip(row.dataset.id);
 });
