@@ -142,6 +142,17 @@ button.tile:hover{background:var(--fill)}
 .tile .s{color:var(--muted);font-size:12px}
 .tile.t-bad{border-left-color:#c62828}.tile.t-bad .v{color:var(--bad)}
 .tile.t-warn{border-left-color:#d98a00}.tile.t-ok{border-left-color:#2e9b57}
+/* Документооборот */
+.docs2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.docs2 .panel{padding:14px 16px;min-width:0}
+.docs2 .pt{font-weight:600;margin-bottom:2px}
+.drow{display:flex;flex-direction:column;gap:4px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.drow:last-child{border-bottom:0}
+.drow:hover{background:var(--fill)}
+.drow .d1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.drow .d2{font-weight:500}
+.drow .d3{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+@media (max-width:1000px){.docs2{grid-template-columns:1fr}}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .kv{display:flex;justify-content:space-between;gap:14px;padding:6px 0;border-bottom:1px solid var(--line2);font-size:13px}
 .kv:last-child{border-bottom:0}
@@ -507,6 +518,7 @@ button.arow:hover{background:var(--fill)}
   <nav class="nav" id="nav">
     <button data-v="dash">Дашборд</button>
     <button data-v="disp" class="on">Диспетчерская</button>
+    <button data-v="docs">Документооборот</button>
     <button data-v="cal">Календарь</button>
     <button data-v="tasks">Задачи<span class="nb hidden" id="taskBadge"></span></button>
     <button data-v="fin">Фин. контроль</button>
@@ -527,6 +539,7 @@ button.arow:hover{background:var(--fill)}
   </div>
   <aside class="card" id="card"></aside>
 </section>
+<section class="view" id="v-docs" hidden></section>
 <section class="view" id="v-cal" hidden></section>
 <section class="view" id="v-tasks" hidden></section>
 <section class="view" id="v-fin" hidden></section>
@@ -875,8 +888,8 @@ function cliHint(id) {
 }
 
 /* ============ Навигация ============ */
-const VIEWS = ['dash', 'disp', 'cal', 'tasks', 'fin', 'an', 'dir', 'set'];
-const MORE_VIEWS = ['cal', 'fin', 'an', 'dir', 'set'];
+const VIEWS = ['dash', 'disp', 'docs', 'cal', 'tasks', 'fin', 'an', 'dir', 'set'];
+const MORE_VIEWS = ['docs', 'cal', 'fin', 'an', 'dir', 'set'];
 function go(v) {
   S.view = v;
   $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -884,6 +897,7 @@ function go(v) {
   VIEWS.forEach(x => { $('#v-' + x).hidden = x !== v; });
   $('#todayCnt').hidden = v !== 'disp';
   if (v === 'dash') loadDash();
+  if (v === 'docs') renderDocs();
   if (v === 'cal') renderCal();
   if (v === 'tasks') renderTasks();
   if (v === 'fin') loadFin();
@@ -892,7 +906,7 @@ function go(v) {
   if (v === 'set') { S.setDraft = null; renderSet(); } // при входе всегда показываем сохранённые настройки
 }
 function moreSheet() {
-  const items = [['cal', 'Календарь погрузок'], ['fin', 'Фин. контроль'], ['an', 'Аналитика'], ['dir', 'Справочник'], ['set', 'Настройки']];
+  const items = [['docs', 'Документооборот'], ['cal', 'Календарь погрузок'], ['fin', 'Фин. контроль'], ['an', 'Аналитика'], ['dir', 'Справочник'], ['set', 'Настройки']];
   const el = modal({ title: 'Разделы', body: items.map(i => '<button class="sheetbtn" data-go="' + i[0] + '">' + i[1] + '</button>').join(''), actions: [{ label: 'Закрыть', close: true }] });
   el.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { closeModal(); go(b.dataset.go); } });
 }
@@ -902,7 +916,7 @@ $('#bnav').addEventListener('click', e => {
   if (b.dataset.b === 'more') { moreSheet(); return; }
   go(b.dataset.b);
 });
-if (mq.addEventListener) mq.addEventListener('change', () => { if (!S.d) return; renderTable(); if (S.view === 'cal') renderCal(); if (S.view === 'dir') renderDir(); if (S.view === 'an') loadAn(); });
+if (mq.addEventListener) mq.addEventListener('change', () => { if (!S.d) return; renderTable(); if (S.view === 'docs') renderDocs(); if (S.view === 'cal') renderCal(); if (S.view === 'dir') renderDir(); if (S.view === 'an') loadAn(); });
 $('#nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); });
 function showPanel() { document.body.classList.remove('card-hidden'); document.body.classList.add('card-open'); }
 async function newTripForm(prefill) {
@@ -1138,6 +1152,7 @@ function applyDelta(d) {
   reindex();
   if (bar) fillFilterBar(); else renderQuick();
   renderTable(); renderCounter(); renderBadge();
+  if (S.view === 'docs') renderDocs();
   if (S.view === 'dir') renderDir();
   if (S.view === 'tasks') renderTasks();
   if (S.view === 'cal') renderCal();
@@ -1148,6 +1163,7 @@ async function refreshAll() {
   if (!r.ok) { toast(r.error, 'err2'); return false; }
   S.d = r.data; reindex(); S.stamp = hhmm(); S.logCache = {}; S.cache = {};
   fillFilterBar(); renderTable(); renderCounter(); renderBadge();
+  if (S.view === 'docs') renderDocs();
   if (S.view === 'dir') renderDir();
   if (S.view === 'tasks') renderTasks();
   if (S.view === 'cal') renderCal();
@@ -1396,7 +1412,7 @@ function renderCard() {
   const isNew = S.newMode, x = S.card || {}, t = isNew ? Object.assign(emptyTrip(), S.prefill || {}) : x.trip;
   const view = !isNew && t.status !== 'Черновик' && !t.locked && !S.edit, dis = !!t.locked || view;
   S.formRev = isNew ? 0 : t.rev;
-  const showInv = !isNew && (['Отправлен клиенту', 'Ожидание оплаты', 'Оплачен'].includes(t.status) || t.invoice_no);
+  const showInv = !isNew && (['Документы получены', 'Отправлен клиенту', 'Ожидание оплаты', 'Оплачен'].includes(t.status) || t.invoice_no);
   const logHidden = t.category === 'Собственный';
   const draftReq = isNew || t.status === 'Черновик';
   const tab = isNew ? 'data' : S.tab;
@@ -1432,7 +1448,7 @@ function renderCard() {
     h += '<div class="pane' + (tab === 'docs' ? ' on' : '') + '" data-pane="docs"><div class="sec"><h4>Документы рейса</h4><div class="grid">' + fld('assignment_no', t.assignment_no, dis) + fld('assignment_date', t.assignment_date, dis) +
       fld('etrn_no', t.etrn_no, dis) + fld('etrn_date', t.etrn_date, dis) + fld('docs_received_date', t.docs_received_date, dis, { w2: 1 }) +
       fld('docs_delivered_date', t.docs_delivered_date, dis, { w2: 1 }) + (showInv ? fld('invoice_no', t.invoice_no, dis, { w2: 1 }) : '') + '</div>' +
-      (!showInv ? '<div class="note" style="margin-top:10px">Поле «Номер счёта» появится, когда рейс перейдёт в статус «Отправлен клиенту».</div>' : '') + '</div></div>';
+      (!showInv ? '<div class="note" style="margin-top:10px">Поле «Номер счёта» появится, когда рейс перейдёт в статус «Документы получены».</div>' : '') + '</div></div>';
     // --- Деньги
     const tar = Number(t.tariff) || 0, p = tar ? Math.min(100, t.paid / tar * 100) : 0;
     h += '<div class="pane' + (tab === 'money' ? ' on' : '') + '" data-pane="money"><div class="sec"><h4>Платежи</h4><div class="kv"><span>Оплачено</span><b>' + money(t.paid) + ' из ' + money(t.tariff) + '</b></div>' +
@@ -1616,6 +1632,90 @@ function payModal(p) {
       toast(r.data.autoPaid ? 'Рейс полностью оплачен — статус «Оплачен»' : 'Платёж сохранён', 'ok');
     } }] });
 }
+
+/* ============ Документооборот ============ */
+const DOC_FROM_DRIVER = ['Завершён', 'Ожидание документов'];           // ждём документы от водителя
+const DOC_TO_CLIENT = ['Документы получены', 'Отправлен клиенту'];     // ждём отправки клиенту
+/** Какого этапа документооборота касается рейс: 'a' — документы от водителя, 'b' — отправка клиенту, null — не в документообороте. */
+function docsStage(t) {
+  if (DOC_FROM_DRIVER.indexOf(t.status) >= 0 && !t.docs_received_date) return 'a';
+  if (DOC_TO_CLIENT.indexOf(t.status) >= 0 && !t.docs_delivered_date) return 'b';
+  return null;
+}
+/** Сколько календарных дней прошло с контрольной даты (выгрузка / получение документов). */
+function docsDays(t, today) {
+  const base = docsStage(t) === 'a' ? t.unload_date : t.docs_received_date;
+  return base ? daysDiff(base, today) : null;
+}
+function docsDayChip(t, today) {
+  const n = docsDays(t, today);
+  if (n === null) return '';
+  const cls = n >= 7 ? 'bad' : n >= 3 ? 'warn' : 'acc';
+  const from = docsStage(t) === 'a' ? 'с выгрузки' : 'с получения';
+  return '<span class="pill ' + cls + '">' + plural(n, 'день', 'дня', 'дней') + ' ' + from + '</span>';
+}
+function docsRow(t, today) {
+  const stage = docsStage(t);
+  const btn = stage === 'a'
+    ? '<button class="btn sm primary" data-docrecv="' + t.id + '">Документы получены</button>'
+    : '<button class="btn sm primary" data-docsend="' + t.id + '">Отправить клиенту</button>';
+  return '<div class="drow" data-id="' + t.id + '">' +
+    '<div class="d1"><b class="n">№' + t.number + '</b>' + badge(t.status) + docsDayChip(t, today) + '</div>' +
+    '<div class="d2">' + esc(t.client_name) + '<span class="sub"> · ' + esc(t.from_city) + ' → ' + esc(t.to_city) + '</span></div>' +
+    '<div class="d3"><span class="note" style="margin:0">' + (stage === 'a' ? 'Выгрузка: ' + fmtS(t.unload_date) : 'Документы получены: ' + fmtS(t.docs_received_date)) + '</span>' + btn + '</div></div>';
+}
+function docsBlock(rows, today, emptyText) {
+  return rows.length ? rows.map(t => docsRow(t, today)).join('') : '<div class="note" style="margin-top:10px">' + emptyText + '</div>';
+}
+function renderDocs() {
+  const el = $('#v-docs'), today = todayMsk();
+  const sortBy = (arr, key) => arr.sort((x, y) => (x[key] || '9999-99-99') < (y[key] || '9999-99-99') ? -1 : 1); // старые сверху
+  const a = sortBy(S.d.trips.filter(t => docsStage(t) === 'a'), 'unload_date');
+  const b = sortBy(S.d.trips.filter(t => docsStage(t) === 'b'), 'docs_received_date');
+  el.innerHTML = '<div class="wrap"><div class="pghead"><h1>Документооборот</h1></div>' +
+    '<div class="tiles k3">' +
+      '<button class="tile' + (a.length ? ' t-warn' : ' t-ok') + '" data-docjump="docsA"><span class="l">Ждём документы от водителя</span><span class="v">' + a.length + '</span><span class="s">рейсы после выгрузки</span></button>' +
+      '<button class="tile' + (b.length ? ' t-warn' : ' t-ok') + '" data-docjump="docsB"><span class="l">Ждём отправки клиенту</span><span class="v">' + b.length + '</span><span class="s">документы у нас</span></button>' +
+    '</div>' +
+    '<div class="docs2">' +
+      '<div class="panel"><div class="pt">1 · Документы от водителя</div><div class="note">Считаем календарные дни с даты выгрузки. Кнопка отмечает получение документов — статус станет «Документы получены».</div><div id="docsA">' + docsBlock(a, today, 'Все документы от водителей получены.') + '</div></div>' +
+      '<div class="panel"><div class="pt">2 · Отправка клиенту</div><div class="note">Кнопка открывает окно: дата отправки и номер счёта. После сохранения статус станет «Ожидание оплаты».</div><div id="docsB">' + docsBlock(b, today, 'Все документы отправлены клиентам.') + '</div></div>' +
+    '</div></div>';
+}
+/** Окно «Отправить клиенту»: дата отправки + номер счёта (обязателен) → автопереход в «Ожидание оплаты». */
+function sendDocsModal(id) {
+  const t = tripById(id);
+  if (!t) return;
+  const el = modal({ title: 'Отправка документов клиенту · №' + t.number, body:
+    '<label class="fld"><span>Дата отправки клиенту</span><input type="date" id="sdDate" value="' + todayMsk() + '"></label>' +
+    '<label class="fld" style="margin-top:10px"><span>Номер счёта (обязательно)</span><input id="sdInv" autocomplete="off" placeholder="Например: 245 от 12.05"></label>' +
+    '<div id="sdErr" style="margin-top:8px"></div>',
+    actions: [{ label: 'Отмена', close: true }, { label: 'Отправить', cls: 'primary', fn: async () => {
+      const date = $('#sdDate', el).value, inv = $('#sdInv', el).value.trim();
+      if (!date) { $('#sdErr', el).innerHTML = '<span class="note warn">Укажите дату отправки</span>'; return; }
+      if (!inv) { $('#sdErr', el).innerHTML = '<span class="note warn">Укажите номер счёта — без него статус не переключится</span>'; return; }
+      const r = await act('updateTrip', { id, rev: t.rev, fields: { docs_delivered_date: date, invoice_no: inv } }, 'docsend:' + id + ':' + date + ':' + inv, true);
+      if (!r.ok) { $('#sdErr', el).innerHTML = errHtml(r); return; }
+      closeModal();
+      toast('Документы отправлены клиенту — статус «Ожидание оплаты»', 'ok');
+    } }] });
+  setTimeout(() => { const i = $('#sdInv', el); if (i) i.focus(); }, 50);
+}
+$('#v-docs').addEventListener('click', async e => {
+  const jump = e.target.closest('[data-docjump]');
+  if (jump) { const box = $('#' + jump.dataset.docjump); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  const recv = e.target.closest('[data-docrecv]');
+  if (recv) {
+    e.stopPropagation();
+    const r = await act('updateTrip', { id: recv.dataset.docrecv, rev: tripById(recv.dataset.docrecv).rev, fields: { docs_received_date: todayMsk() } }, 'docrecv:' + recv.dataset.docrecv, true);
+    if (r.ok) toast('Документы получены — статус «Документы получены»', 'ok');
+    return;
+  }
+  const send = e.target.closest('[data-docsend]');
+  if (send) { e.stopPropagation(); sendDocsModal(send.dataset.docsend); return; }
+  const row = e.target.closest('.drow[data-id]');
+  if (row) openTrip(row.dataset.id);
+});
 
 /* ============ Напоминание об оплате ============ */
 async function remindModal(clientId, tripId) {
