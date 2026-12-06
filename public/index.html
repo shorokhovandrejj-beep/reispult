@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>RUTEMO</title>
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png">
+<link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png">
+<link rel="apple-touch-icon" href="/favicon-512.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -38,8 +41,8 @@ svg.ic{display:block;flex:none}
 
 /* ====== Шапка и навигация ====== */
 .top{height:var(--hh);display:flex;align-items:center;gap:18px;padding:0 20px;background:var(--surface);border-bottom:1px solid var(--line)}
-.brand{font-weight:700;font-size:15px;display:flex;align-items:center;gap:9px;white-space:nowrap}
-.brand i{width:22px;height:22px;border-radius:4px;background:var(--accent);display:block}
+.brand img{height:24px;display:block}
+.brand{display:flex;align-items:center;white-space:nowrap}
 .nav{display:flex;flex:1;height:100%;overflow-x:auto;scrollbar-width:none}
 .nav::-webkit-scrollbar{display:none}
 .nav button{border:0;background:none;border-bottom:2px solid transparent;padding:0 13px;height:100%;color:var(--text2);font-weight:500;white-space:nowrap;display:flex;align-items:center;gap:7px}
@@ -493,7 +496,7 @@ button.arow:hover{background:var(--fill)}
 <body>
 <div id="prog"></div>
 <header class="top">
-  <div class="brand"><i></i><span>RUTEMO</span></div>
+  <div class="brand"><img src="/logo.png" alt="RUTEMO"></div>
   <nav class="nav" id="nav">
     <button data-v="dash">Дашборд</button>
     <button data-v="disp" class="on">Диспетчерская</button>
