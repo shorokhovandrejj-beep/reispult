@@ -56,8 +56,8 @@ function checkRefs(next, prev) {
     throw new AppError('Плановая выгрузка не может быть раньше даты погрузки.');
 }
 
-/* п. 3.2: у собственного транспорта логист очищается и не восстанавливается. */
-const applyCategoryRule = next => { if (next.category === 'Собственный') next.logist_id = ''; };
+/* п. 3.2: у собственного транспорта логист и перевозчик очищаются и не восстанавливаются. */
+const applyCategoryRule = next => { if (next.category === 'Собственный') { next.logist_id = ''; next.carrier_id = ''; } };
 
 /* Номера не переиспользуются после удаления (аналог nextNumber_ + TRIP_SEQ). */
 function nextNumber() {
@@ -82,10 +82,10 @@ function createTrip(p) {
   const f = clean(p.fields);
   const miss = missing(f, BASE_REQ);
   if (miss.length) throw new AppError('Заполните обязательные поля для черновика.', miss);
-  applyCategoryRule(f);
   if (!f.load_time) f.load_time = '12:00'; // время погрузки по умолчанию
   checkRefs(f, null);
   Object.assign(f, resolveTripFleet(p.fields, null)); // справочники: id + текстовый снапшот
+  applyCategoryRule(f); // после resolveTripFleet: «Собственный» очищает логиста и перевозчика даже из формы
   const t = { id: newId(), number: nextNumber(), status: 'Черновик', created_at: nowStr(), updated_at: nowStr(), deleted_at: '', rev: 1 };
   TRIP_COLS.forEach(c => { if (t[c] === undefined) t[c] = f[c] !== undefined ? f[c] : ''; });
   t.tariff = t.tariff === '' ? 0 : Number(t.tariff);
