@@ -344,7 +344,7 @@ function buildSummary() {
     overdue.slice(0, 10).map(x => tr(['№' + x.t.number, cl(x.t), x.over + ' дн.', fmtMoney(x.bal)])), 'Просроченной задолженности нет.');
   sec('Ожидаемые оплаты на 7 дней: ' + fmtMoney(sum(soon)) + ' (' + soon.length + ')', soon.map(x => fmtDate(x.due) + ' · №' + x.t.number + ' · ' + cl(x.t) + ' · ' + fmtMoney(x.bal)),
     soon.map(x => tr([fmtDate(x.due), '№' + x.t.number, cl(x.t), fmtMoney(x.bal)])), 'В ближайшие 7 дней сроков оплаты нет.');
-  const subject = 'РейсПульт · сводка на ' + fmtDate(today);
+  const subject = 'RUTEMO · сводка на ' + fmtDate(today);
   return { subject: subject, text: subject + '\n' + T.join('\n'),
     html: '<div style="font-family:Arial,sans-serif;max-width:680px;color:#0f172a"><h2 style="margin:0 0 4px">' + hx(subject) + '</h2>' + H.join('') + '</div>' };
 }
@@ -360,7 +360,7 @@ function sendSummaryNow(p) {
 }
 
 /* ============================== РЕЗЕРВНАЯ КОПИЯ ============================== */
-const BACKUP_PREFIX = 'РейсПульт_';
+const BACKUP_PREFIX = 'RUTEMO_';
 const BACKUP_KEEP = 30;
 
 function backupDir() {

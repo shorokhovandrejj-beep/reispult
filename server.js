@@ -112,4 +112,4 @@ app.get('/api/methods', (req, res) => res.json(Object.keys(API)));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const PORT = Number(process.env.PORT) || 3000;
-app.listen(PORT, () => console.log('РейсПульт: http://localhost:' + PORT));
+app.listen(PORT, () => console.log('RUTEMO: http://localhost:' + PORT));

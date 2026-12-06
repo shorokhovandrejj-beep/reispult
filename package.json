@@ -1,7 +1,7 @@
 {
   "name": "reispult",
   "version": "1.0.0",
-  "description": "РейсПульт — TMS (миграция с Google Apps Script на Node.js + SQLite)",
+  "description": "RUTEMO — TMS (миграция с Google Apps Script на Node.js + SQLite)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
