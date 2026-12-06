@@ -84,7 +84,24 @@ function findAnyTrip(id) {
   return db.prepare('SELECT * FROM trips WHERE id = ?').get(id) || null;
 }
 
+/* ---- справочники водителей и транспорта (ЭТАП 3) ---- */
+const driverDto = d => ({
+  id: d.id, last: d.last, first: d.first, middle: d.middle,
+  name: [d.last, d.first, d.middle].filter(Boolean).join(' '),
+  phone: d.phone, note: d.note, state: d.state
+});
+const carrierDto = c => ({ id: c.id, name: c.name, inn: c.inn, contacts: c.contacts, note: c.note, state: c.state });
+const vehicleDto = v => ({ id: v.id, plate: v.plate, brand: v.brand, note: v.note, state: v.state });
+const trailerDto = r => ({ id: r.id, plate: r.plate, type: r.type, note: r.note, state: r.state });
+
+const driversList  = () => db.prepare('SELECT * FROM drivers  ORDER BY last, first').all().map(driverDto);
+const carriersList = () => db.prepare('SELECT * FROM carriers ORDER BY name').all().map(carrierDto);
+const vehiclesList = () => db.prepare('SELECT * FROM vehicles ORDER BY plate').all().map(vehicleDto);
+const trailersList = () => db.prepare('SELECT * FROM trailers ORDER BY plate').all().map(trailerDto);
+
 module.exports = {
   docsState, dueDate, tripDto, clientDto, logistDto, payDto, histDto, taskDto,
-  tasksList, trashList, filtersList, findTrip, findAnyTrip
+  tasksList, trashList, filtersList, findTrip, findAnyTrip,
+  driverDto, carrierDto, vehicleDto, trailerDto,
+  driversList, carriersList, vehiclesList, trailersList
 };

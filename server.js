@@ -13,6 +13,7 @@ const payments = require('./src/api/payments');
 const tasks = require('./src/api/tasks');
 const dirs = require('./src/api/dirs');
 const reports = require('./src/api/reports');
+const fleet = require('./src/api/fleet');
 const { delta } = require('./src/api/read');
 const { AppError } = require('./src/apperror');
 
@@ -52,6 +53,12 @@ const API = {
   saveSettings: { fn: dirs.saveSettings, write: true },
   saveLastUi:   { fn: dirs.saveLastUi,   write: true },
   settingsInfo: { fn: dirs.settingsInfo },
+
+  saveDriver:   { fn: fleet.saveDriver,   write: true, delta: () => ({ drivers: true }) },
+  saveCarrier:  { fn: fleet.saveCarrier,  write: true, delta: () => ({ carriers: true }) },
+  saveVehicle:  { fn: fleet.saveVehicle,  write: true, delta: () => ({ vehicles: true }) },
+  saveTrailer:  { fn: fleet.saveTrailer,  write: true, delta: () => ({ trailers: true }) },
+  driverCombos: { fn: fleet.driverCombos },
 
   dashboard:      { fn: reports.dashboard },
   analytics:      { fn: reports.analytics },

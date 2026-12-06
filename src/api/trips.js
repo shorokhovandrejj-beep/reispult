@@ -9,9 +9,11 @@ const { nowStr, todayStr } = require('../dates');
 const { findTrip, findAnyTrip } = require('../dto');
 const { allowedTargets, requiredKeys, requiredForStatus, missing, checkRev } = require('../rules');
 const { log, nameOf, diffTrip, addHistory } = require('../journal');
+const { resolveTripFleet, recordCombo } = require('./fleet');
 
 const TRIP_COLS = ['id', 'number', 'client_id', 'category', 'logist_id', 'from_city', 'via_points', 'to_city',
   'load_date', 'unload_date', 'tariff', 'order_no', 'carrier', 'driver', 'truck', 'trailer',
+  'driver_id', 'carrier_id', 'truck_id', 'trailer_id',
   'assignment_no', 'assignment_date', 'etrn_no', 'etrn_date', 'docs_received_date', 'docs_delivered_date',
   'invoice_no', 'note', 'status', 'created_at', 'updated_at', 'load_time', 'deleted_at', 'rev', 'cargo_no'];
 
@@ -83,12 +85,14 @@ function createTrip(p) {
   applyCategoryRule(f);
   if (!f.load_time) f.load_time = '12:00'; // время погрузки по умолчанию
   checkRefs(f, null);
+  Object.assign(f, resolveTripFleet(p.fields, null)); // справочники: id + текстовый снапшот
   const t = { id: newId(), number: nextNumber(), status: 'Черновик', created_at: nowStr(), updated_at: nowStr(), deleted_at: '', rev: 1 };
   TRIP_COLS.forEach(c => { if (t[c] === undefined) t[c] = f[c] !== undefined ? f[c] : ''; });
   t.tariff = t.tariff === '' ? 0 : Number(t.tariff);
   db.prepare('INSERT INTO trips (' + TRIP_COLS.join(',') + ') VALUES (' + TRIP_COLS.map(() => '?').join(',') + ')')
     .run(...TRIP_COLS.map(c => t[c]));
   addHistory(t.id, '', 'Черновик', 'создание');
+  recordCombo(t); // для черновика no-op; комбинация запишется при смене статуса
   log('Рейс', t.id, t.id, 'создание', [{ field: 'Рейс', old: '', nw: '№' + t.number + ' · ' + nameOf('client_id', t.client_id) + ' · ' + t.from_city + ' → ' + t.to_city }]);
   return { id: t.id, number: t.number };
 }
@@ -100,6 +104,7 @@ function updateTrip(p) {
   checkRev(t, p);
   const f = clean(p.fields);
   const next = Object.assign({}, t, f);
+  Object.assign(next, resolveTripFleet(p.fields, t)); // справочники: id + снапшот + сброс ссылки при ручном тексте
   applyCategoryRule(next);
   if (!next.load_time) next.load_time = '12:00';
   const miss = missing(next, requiredForStatus(next));
@@ -108,6 +113,7 @@ function updateTrip(p) {
   const tariffChanged = f.tariff !== undefined && f.tariff !== t.tariff;
   const changes = diffTrip(t, next);
   writeTrip(next);
+  recordCombo(next);
   if (changes.length) log('Рейс', t.id, t.id, 'изменение', changes);
   if (tariffChanged) autoPaid(t.id);
   return { id: t.id };
@@ -120,6 +126,7 @@ function changeStatus(p) {
   if (allowedTargets(t.status).indexOf(to) < 0) throw new AppError('Переход «' + t.status + '» → «' + to + '» не разрешён.');
   checkRev(t, p);
   const next = Object.assign({}, t, t.status === 'Оплачен' ? {} : clean(p.fields));
+  if (t.status !== 'Оплачен') Object.assign(next, resolveTripFleet(p.fields, t));
   applyCategoryRule(next);
   const miss = missing(next, requiredKeys(t.status, to, next.category));
   if (miss.length) throw new AppError('Для перехода «' + t.status + '» → «' + to + '» не хватает данных.', miss);
@@ -129,6 +136,7 @@ function changeStatus(p) {
   next.status = to;
   const changes = diffTrip(t, next);
   writeTrip(next);
+  recordCombo(next);
   addHistory(t.id, t.status, to, 'ручной');
   log('Рейс', t.id, t.id, 'статус', [{ field: 'Статус', old: t.status, nw: to }].concat(changes));
   return { id: t.id, status: to };
