@@ -103,6 +103,13 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
 .cbo small{color:var(--muted);font-weight:400;white-space:nowrap}
 .cbo.act,.cbo:hover{background:var(--accent-soft)}
 .cbn{padding:10px;color:var(--muted)}
+.cbo.add{justify-content:center;color:var(--accent-text);font-weight:600}
+/* Блок «Ранее использовавшийся транспорт» */
+.cbb{margin-top:2px;border:1px dashed var(--line);border-radius:var(--rc);padding:8px 10px;display:grid;gap:4px}
+.cbb .h{font-size:11.5px;color:var(--muted);font-weight:600}
+.cbb .ci{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 8px;border-radius:6px;cursor:pointer;font-weight:500;color:var(--ink)}
+.cbb .ci:hover{background:var(--accent-soft)}
+.cbb .ci small{color:var(--muted);font-weight:400;white-space:nowrap}
 
 /* ====== Каркас экранов ====== */
 .view{height:calc(100% - var(--hh) - var(--bh));overflow:auto;padding:18px 20px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
@@ -702,7 +709,8 @@ async function copyWithToast(text, okMsg) {
 
 /* ============ Поля ============ */
 const FTYPE = { client_id: 'client', category: 'category', logist_id: 'logist', load_date: 'date', unload_date: 'date', assignment_date: 'date',
-  etrn_date: 'date', docs_received_date: 'date', docs_delivered_date: 'date', load_time: 'time', tariff: 'money', note: 'textarea' };
+  etrn_date: 'date', docs_received_date: 'date', docs_delivered_date: 'date', load_time: 'time', tariff: 'money', note: 'textarea',
+  driver: 'fleet', carrier: 'fleet', truck: 'fleet', trailer: 'fleet' };
 const PH = { from_city: 'Например: Москва', to_city: 'Например: Казань', via_points: 'Например: Нижний Новгород, Владимир', order_no: 'Например: ЗК-2026/145',
   cargo_no: 'Например: 000123456', carrier: 'Например: ООО «ТрансЛайн»', driver: 'Например: Иванов Иван Иванович', truck: 'Например: А123ВС 77', trailer: 'Например: ВЕ4567 77',
   assignment_no: 'Например: П-125', etrn_no: 'Например: 0001234', invoice_no: 'Например: СЧ-2026/087', tariff: 'Например: 150 000,00',
@@ -712,28 +720,51 @@ const L = k => (S.d.labels[k] || k);
 /* ---- Поле выбора клиента: поиск по названию и ИНН вместо длинного списка ---- */
 const cliLabel = c => c ? c.name + (c.inn ? ' (' + c.inn + ')' : '') + (c.state === 'inactive' ? ' · неактивный' : c.state === 'archived' ? ' · архив' : '') : '';
 const normS = s => String(s == null ? '' : s).toLowerCase().replace(/ё/g, 'е');
+/* Нормализация ФИО и госномеров на клиенте — зеркало src/util.js (бэкенд нормализует ещё раз). */
+const capWordCli = w => (/^[А-ЯЁA-Z]+$/.test(w) ? w[0] + w.slice(1).toLowerCase() : /^[а-яёa-z]+$/.test(w) ? w[0].toUpperCase() + w.slice(1) : w);
+const normFioCli = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().split(' ').map(capWordCli).join(' ');
+const PLATE_HG = { A: 'А', B: 'В', E: 'Е', K: 'К', M: 'М', H: 'Н', O: 'О', P: 'Р', C: 'С', T: 'Т', X: 'Х', Y: 'У' };
+const normPlateCli = s => String(s == null ? '' : s).toUpperCase().replace(/[^0-9A-ZА-ЯЁ]/g, '').replace(/[ABEKMHOPCTXY]/g, ch => PLATE_HG[ch] || ch);
+const collapseWs = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 function cbText(kind, id) {
   if (!id) return '';
   if (kind === 'trip') { const t = tripById(id); return t ? '№' + t.number + ' · ' + t.client_name + ' · ' + t.from_city + ' → ' + t.to_city : ''; }
+  if (kind === 'driver') { const d = S.d.drivers.find(x => x.id === id); return d ? d.name : ''; }
+  if (kind === 'carrier') { const c = S.d.carriers.find(x => x.id === id); return c ? c.name : ''; }
+  if (kind === 'truck') { const v = S.d.vehicles.find(x => x.id === id); return v ? v.plate : ''; }
+  if (kind === 'trailer') { const v = S.d.trailers.find(x => x.id === id); return v ? v.plate : ''; }
   return cliLabel(S.d.clients.find(x => x.id === id));
 }
 function cbItems(kind, cur) {
   if (kind === 'trip') return S.d.trips.slice().sort((a, b) => b.number - a.number).map(t => ({ id: t.id, main: '№' + t.number + ' · ' + t.client_name, sub: t.from_city + ' → ' + t.to_city, hay: tripBlob(t) }));
+  if (kind === 'driver') return S.d.drivers.filter(d => d.state !== 'archived' || d.id === cur).sort((a, b) => a.name.localeCompare(b.name, 'ru'))
+    .map(d => ({ id: d.id, main: d.name, sub: d.phone || (d.state === 'archived' ? 'архив' : ''), hay: normS(d.name + ' ' + (d.phone || '')) }));
+  if (kind === 'carrier') return S.d.carriers.filter(c => c.state !== 'archived' || c.id === cur).sort((a, b) => a.name.localeCompare(b.name, 'ru'))
+    .map(c => ({ id: c.id, main: c.name, sub: (c.inn || '') + (c.state === 'archived' ? ' · архив' : ''), hay: normS(c.name + ' ' + (c.inn || '')) }));
+  if (kind === 'truck') return S.d.vehicles.filter(v => v.state !== 'archived' || v.id === cur).sort((a, b) => a.plate.localeCompare(b.plate, 'ru'))
+    .map(v => ({ id: v.id, main: v.plate, sub: (v.brand || '') + (v.state === 'archived' ? ' · архив' : ''), hay: normS(v.plate + ' ' + (v.brand || '')) }));
+  if (kind === 'trailer') return S.d.trailers.filter(v => v.state !== 'archived' || v.id === cur).sort((a, b) => a.plate.localeCompare(b.plate, 'ru'))
+    .map(v => ({ id: v.id, main: v.plate, sub: (v.type || '') + (v.state === 'archived' ? ' · архив' : ''), hay: normS(v.plate + ' ' + (v.type || '')) }));
   return S.d.clients.filter(c => c.state !== 'archived' || c.id === cur).sort((a, b) => a.name.localeCompare(b.name, 'ru'))
     .map(c => ({ id: c.id, main: c.name, sub: (c.inn || '') + (c.state === 'inactive' ? ' · неактивный' : ''), hay: normS(c.name + ' ' + (c.inn || '')) }));
 }
-/** Поле-поиск (клиент или рейс): вместо длинного выпадающего списка. */
-function comboHtml(attrs, val, dis, ph, kind) {
+/** Поле-поиск (клиент, рейс или справочник fleet): вместо длинного выпадающего списка.
+ * attrName/textKey — для fleet-полей: скрытый input несёт id (data-f="driver_id"), видимый текст (data-f="driver"). */
+function comboHtml(attrs, val, dis, ph, kind, attrName, textKey) {
   kind = kind || 'client';
-  return '<div class="cb" data-kind="' + kind + '"><input type="hidden" ' + attrs + ' value="' + esc(val) + '"><input type="text" class="cbt" autocomplete="off" autocapitalize="off" spellcheck="false"' + (dis ? ' readonly' : '') +
-    ' placeholder="' + esc(ph) + '" value="' + esc(cbText(kind, val)) + '">' + (dis ? '' : '<button type="button" class="cbx' + (val ? '' : ' hidden') + '" tabindex="-1" aria-label="Очистить">×</button>') + '<div class="cbl hidden"></div></div>';
+  return '<div class="cb" data-kind="' + kind + '"><input type="hidden" ' + attrs + ' value="' + esc(val) + '"><input type="text" class="cbt" autocomplete="off" autocapitalize="off" spellcheck="false"' + (dis ? ' readonly' : '') + (attrName ? ' ' + attrName + '="' + textKey + '"' : '') +
+    ' placeholder="' + esc(ph) + '" value="' + esc(cbText(kind, val) || (attrName ? textKey : '')) + '">' + (dis ? '' : '<button type="button" class="cbx' + (val ? '' : ' hidden') + '" tabindex="-1" aria-label="Очистить">×</button>') + '<div class="cbl hidden"></div></div>';
 }
 function cbList(cb, typed) {
   const kind = cb.dataset.kind || 'client', hid = $('input[type=hidden]', cb), t = $('.cbt', cb), l = $('.cbl', cb);
+  const isFleet = kind === 'driver' || kind === 'carrier' || kind === 'truck' || kind === 'trailer';
   const toks = typed ? normS(t.value).replace(/[()·→]/g, ' ').split(/\s+/).filter(Boolean) : [];
   const list = cbItems(kind, hid.value).filter(it => toks.every(k => it.hay.indexOf(k) >= 0));
-  l.innerHTML = list.length ? list.slice(0, 60).map((it, i) => '<div class="cbo' + (toks.length && i === 0 ? ' act' : '') + '" data-id="' + it.id + '"><span>' + esc(it.main) + '</span><small>' + esc(it.sub) + '</small></div>').join('') +
-    (list.length > 60 ? '<div class="cbn">Показаны первые 60 — уточните запрос</div>' : '') : '<div class="cbn">' + (kind === 'trip' ? 'Рейс не найден' : 'Клиент не найден') + '</div>';
+  let inner = list.length ? list.slice(0, 60).map((it, i) => '<div class="cbo' + (toks.length && i === 0 ? ' act' : '') + '" data-id="' + it.id + '"><span>' + esc(it.main) + '</span><small>' + esc(it.sub) + '</small></div>').join('') +
+    (list.length > 60 ? '<div class="cbn">Показаны первые 60 — уточните запрос</div>' : '') : '<div class="cbn">' + (kind === 'trip' ? 'Рейс не найден' : kind === 'client' ? 'Клиент не найден' : 'Совпадений нет') + '</div>';
+  /* Для справочников — пункт «+ Добавить»: создаёт запись не покидая рейса */
+  if (isFleet && !t.readOnly) inner = inner + '<div class="cbo add" data-add="' + kind + '"><span>+ Добавить' + (typed && t.value.trim() ? ' «' + esc(t.value.trim()) + '»' : '') + '</span></div>';
+  l.innerHTML = inner;
   l.classList.remove('hidden');
 }
 function cbPick(cb, id) {
@@ -748,15 +779,39 @@ function cbSettle(cb) {
   const kind = cb.dataset.kind || 'client', hid = $('input[type=hidden]', cb), t = $('.cbt', cb);
   $('.cbl', cb).classList.add('hidden');
   if (t.value.trim() === '' && hid.value) { cbPick(cb, ''); return; }
+  if (kind === 'driver' || kind === 'carrier' || kind === 'truck' || kind === 'trailer') {
+    /* fleet: текст НЕ возвращаем к выбранному — нормализуем его; если текст изменился вручную, связь со справочником рвётся */
+    const nv = kind === 'driver' ? normFioCli(t.value) : kind === 'carrier' ? collapseWs(t.value) : normPlateCli(t.value);
+    if (nv !== t.value) { t.value = nv; }
+    if (hid.value && t.value !== cbText(kind, hid.value)) hid.value = '';
+    const x = $('.cbx', cb); if (x) x.classList.toggle('hidden', !hid.value);
+    if (kind === 'driver') refreshComboBox();
+    mk(t); return;
+  }
   const want = cbText(kind, hid.value);
   if (t.value !== want) t.value = want;
   mk(t);
 }
 const cbCloseAll = () => $$('.cbl').forEach(l => l.classList.add('hidden'));
 document.addEventListener('focusin', e => { const t = e.target; if (t.classList && t.classList.contains('cbt') && !t.readOnly) { cbList(t.closest('.cb'), false); if (t.select) t.select(); } });
-document.addEventListener('input', e => { const t = e.target; if (t.classList && t.classList.contains('cbt')) cbList(t.closest('.cb'), true); });
+document.addEventListener('input', e => {
+  const t = e.target; if (!(t.classList && t.classList.contains('cbt'))) return;
+  const cb = t.closest('.cb'); if (!cb) return;
+  const kind = cb.dataset.kind || 'client';
+  if (kind === 'driver' || kind === 'carrier' || kind === 'truck' || kind === 'trailer') {
+    /* ручной ввод сразу рвёт связь с ранее выбранным справочником */
+    const hid = $('input[type=hidden]', cb);
+    if (hid.value && t.value !== cbText(kind, hid.value)) {
+      hid.value = '';
+      const x = $('.cbx', cb); if (x) x.classList.add('hidden');
+      if (kind === 'driver') refreshComboBox();
+    }
+  }
+  cbList(cb, true);
+});
 document.addEventListener('focusout', e => { const t = e.target; if (t.classList && t.classList.contains('cbt')) setTimeout(() => cbSettle(t.closest('.cb')), 150); });
 document.addEventListener('mousedown', e => {
+  const ad = e.target.closest('[data-add]'); if (ad) { e.preventDefault(); cbCloseAll(); fleetAddModal(ad.dataset.add, ad.closest('.cb')); return; }
   const o = e.target.closest('.cbo'); if (o) { e.preventDefault(); cbPick(o.closest('.cb'), o.dataset.id); return; }
   const x = e.target.closest('.cbx'); if (x) { e.preventDefault(); cbPick(x.closest('.cb'), ''); return; }
   if (!e.target.closest('.cb')) cbCloseAll();
@@ -774,10 +829,14 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Tab') cbCloseAll();
 });
 
-function inputFor(k, val, dis, attr) {
+function inputFor(k, val, dis, attr, txt) {
   const t = FTYPE[k] || 'text', d = dis ? ' disabled' : '', ro = dis ? ' readonly' : '', a = ' ' + (attr || 'data-f') + '="' + k + '"';
   const ph = PH[k] ? ' placeholder="' + esc(PH[k]) + '"' : '';
   val = val === null || val === undefined ? '' : val;
+  if (t === 'fleet') {
+    /* Поле справочника: скрытый input несёт ID (driver_id…), видимый — текст (driver…). txt — прежний текст рейса, если записи в справочнике ещё нет. */
+    return comboHtml((attr || 'data-f') + '="' + k + '_id"', val, dis, PH[k] || '', k, (attr || 'data-f'), k);
+  }
   if (t === 'client') return comboHtml(a.trim(), val, dis, 'Начните вводить название или ИНН');
   if (t === 'client-old') {
     const o = S.d.clients.filter(c => c.state !== 'archived' || c.id === val).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
@@ -797,12 +856,14 @@ function inputFor(k, val, dis, attr) {
 }
 function fld(k, val, dis, o) {
   o = o || {};
-  return '<label class="fld' + (o.w2 ? ' w2' : '') + (o.req ? ' req' : '') + '" data-wrap="' + k + '"><span>' + esc(L(k)) + '</span>' + inputFor(k, val, dis, o.attr) +
+  return '<label class="fld' + (o.w2 ? ' w2' : '') + (o.req ? ' req' : '') + '" data-wrap="' + k + '"><span>' + esc(L(k)) + '</span>' + inputFor(k, val, dis, o.attr, o.txt) +
     ((o.today || o.tomorrow) && !dis ? '<span class="quick">' + (o.today ? '<button type="button" class="tdy" data-today="' + k + '">Сегодня</button>' : '') + (o.tomorrow ? '<button type="button" class="tdy" data-tmr="' + k + '">Завтра</button>' : '') + '</span>' : '') + '</label>';
 }
 function readForm() {
   const o = {};
   $$('#card [data-f]').forEach(e => { o[e.dataset.f] = e.value; });
+  /* Тексты fleet-полей — из видимых .cbt (id уже собран из скрытых input выше) */
+  $$('#card .cbt[data-f]').forEach(e => { o[e.dataset.f] = e.value; });
   return o;
 }
 const emptyTrip = () => ({ id: '', status: '', category: '', locked: false });
@@ -1073,7 +1134,7 @@ function applyDelta(d) {
   if (d.removeTrips) { const rm = {}; d.removeTrips.forEach(i => { rm[i] = true; }); D.trips = D.trips.filter(t => !rm[t.id]); }
   if (d.payments) { const ids = Object.keys(d.payments); D.payments = D.payments.filter(p => ids.indexOf(p.trip_id) < 0); ids.forEach(i => { D.payments = D.payments.concat(d.payments[i]); }); }
   if (d.history) { const ids = Object.keys(d.history); D.history = D.history.filter(h => ids.indexOf(h.trip_id) < 0); ids.forEach(i => { D.history = D.history.concat(d.history[i]); }); }
-  ['tasks', 'clients', 'logists', 'filters', 'trash'].forEach(k => { if (d[k]) { D[k] = d[k]; if (k !== 'tasks') bar = true; } });
+  ['tasks', 'clients', 'logists', 'filters', 'trash', 'drivers', 'carriers', 'vehicles', 'trailers'].forEach(k => { if (d[k]) { D[k] = d[k]; if (k !== 'tasks') bar = true; } });
   reindex();
   if (bar) fillFilterBar(); else renderQuick();
   renderTable(); renderCounter(); renderBadge();
@@ -1362,7 +1423,8 @@ function renderCard() {
   h += '<div class="sec"><h4>Маршрут</h4><div class="grid">' + fld('from_city', t.from_city, dis, { req: 1 }) + fld('to_city', t.to_city, dis, { req: 1 }) + fld('via_points', t.via_points, dis, { w2: 1 }) + '</div></div>';
   h += '<div class="sec"><h4>Сроки и тариф</h4><div class="grid">' + fld('load_date', t.load_date, dis, { req: 1, today: 1 }) + fld('load_time', t.load_time || '12:00', dis) +
     fld('unload_date', t.unload_date, dis, { req: 1, tomorrow: 1 }) + fld('tariff', t.tariff, dis, { req: 1 }) + '</div></div>';
-  h += '<div class="sec"><h4>Перевозка</h4><div class="grid">' + fld('carrier', t.carrier, dis, { w2: 1 }) + fld('driver', t.driver, dis) + fld('truck', t.truck, dis) + fld('trailer', t.trailer, dis) + '</div></div>';
+  h += '<div class="sec"><h4>Перевозка</h4><div class="grid">' + fld('carrier', t.carrier_id, dis, { w2: 1, txt: t.carrier }) + fld('driver', t.driver_id, dis, { txt: t.driver }) + fld('truck', t.truck_id, dis, { txt: t.truck }) + fld('trailer', t.trailer_id, dis, { txt: t.trailer }) + '</div>' +
+    '<div id="comboBox" class="cbb hidden"></div></div>';
   h += '<div class="sec"><h4>Примечание</h4>' + fld('note', t.note, dis, { w2: 1 }).replace('<span>' + esc(L('note')) + '</span>', '') + '</div></div>';
   if (!isNew) {
     // --- Документы
@@ -1392,6 +1454,7 @@ function renderCard() {
   box.innerHTML = h;
   me(box);
   if (!isNew) { renderCardTasks(); if (tab === 'log') loadTripLog(); }
+  refreshComboBox();
 }
 
 const cardEl = $('#card');
@@ -1406,6 +1469,7 @@ cardEl.addEventListener('input', e => {
 cardEl.addEventListener('change', e => {
   const k = e.target.dataset.f; if (!k) return;
   S.dirty = true;
+  if (k === 'driver_id') refreshComboBox();
   if (k === 'category') {
     const own = e.target.value === 'Собственный';
     $('#logBox').classList.toggle('vh', own);
@@ -1414,6 +1478,7 @@ cardEl.addEventListener('change', e => {
   if (k === 'client_id') $('#cliInfo').innerHTML = cliHint(e.target.value);
 });
 cardEl.addEventListener('click', async e => {
+  const ci = e.target.closest('#comboBox .ci'); if (ci) { applyCombo(Number(ci.dataset.combo)); return; }
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.tab) { goTab(b.dataset.tab); return; }
   if (b.id === 'moreTr') { const r = $('#card .trrest'); const hid = r.classList.toggle('hidden'); b.textContent = hid ? 'Ещё ' + b.dataset.n : 'Скрыть'; return; }
@@ -1481,7 +1546,8 @@ function afterDelete() { S.sel = null; S.card = null; S.dirty = false; autoSelec
 /** Копия: остаются только клиент, маршрут и тариф — остальное очищается. */
 function copyTrip() {
   const t = S.card.trip;
-  newTripForm({ client_id: t.client_id, from_city: t.from_city, via_points: t.via_points, to_city: t.to_city, tariff: t.tariff });
+  newTripForm({ client_id: t.client_id, from_city: t.from_city, via_points: t.via_points, to_city: t.to_city, tariff: t.tariff,
+    driver_id: t.driver_id || '', carrier_id: t.carrier_id || '', truck_id: t.truck_id || '', trailer_id: t.trailer_id || '' });
 }
 /** Для черновика: данные одной кнопкой в буфер обмена — для отправки логисту в мессенджер. */
 function copyDraftData() {
@@ -1504,11 +1570,21 @@ function startTransition(id, to) {
   const rev = open ? S.formRev : t.rev;
   const cat = fields.category !== undefined ? fields.category : t.category;
   const keys = cat === 'Экспедиция' ? rm.exp : rm.own;
-  const val = k => fields[k] !== undefined ? fields[k] : t[k];
+  /* fleet-поля: значение — это ID (driver_id…), текст берём отдельно для показа в поле-поиске */
+  const val = k => {
+    if (FTYPE[k] === 'fleet') {
+      const idk = k + '_id';
+      if (fields[idk] && fields[idk] !== undefined) return fields[idk];
+      if (t[idk]) return t[idk];
+      return (fields[k] !== undefined ? fields[k] : t[k]) || '';
+    }
+    return fields[k] !== undefined ? fields[k] : t[k];
+  };
   const need = keys.filter(k => isEmptyVal(k, val(k)));
   let body = '<p style="margin:2px 0;color:var(--text2)">Рейс №' + t.number + ': ' + badge(t.status) + ' → ' + badge(to) + '</p>';
   if (need.length) body += '<div class="note" style="margin:12px 0 4px">Для этого перехода не хватает данных:</div><div class="grid">' +
-    need.map(k => fld(k, val(k), false, { w2: k === 'carrier', req: 1, attr: 'data-m' })).join('') + '</div>';
+    need.map(k => fld(k, val(k), false, { w2: k === 'carrier', req: 1, attr: 'data-m',
+      txt: FTYPE[k] === 'fleet' ? ((fields[k] !== undefined ? fields[k] : t[k]) || '') : undefined })).join('') + '</div>';
   else body += '<p class="note" style="margin:10px 0 0">Все обязательные данные уже заполнены.</p>';
   body += '<div id="mErr"></div>';
   const el = modal({ title: 'Смена статуса', body, wide: true, actions: [{ label: 'Отмена', close: true },
@@ -1846,27 +1922,72 @@ $('#v-an').addEventListener('click', async e => {
 });
 
 /* ============ Справочник ============ */
+const DIR_TABS = [['clients', 'Клиенты'], ['logists', 'Логисты'], ['drivers', 'Водители'], ['carriers', 'Перевозчики'], ['vehicles', 'Тягачи'], ['trailers', 'Прицепы']];
+const DIR_ADD = { clients: 'Клиент', logists: 'Логист', drivers: 'Водитель', carriers: 'Перевозчик', vehicles: 'Тягач', trailers: 'Прицеп' };
+/** Описание fleet-вкладок справочника: колонки таблицы и рендер строки/карточки. */
+const FLEET_DIR = {
+  drivers: { list: () => S.d.drivers, cols: ['ФИО', 'Телефон', 'Примечание', 'Статус'],
+    row: (d, st) => '<tr class="rowlink' + (d.state === 'archived' ? ' arch' : '') + '" data-ef="drivers:' + d.id + '"><td><b style="font-weight:600">' + esc(d.name) + '</b></td><td>' + esc(d.phone || '—') + '</td><td>' + esc(d.note || '—') + '</td><td>' + st[d.state] + '</td></tr>',
+    card: (d, st) => '<button class="dc3" data-ef="drivers:' + d.id + '"><span class="t1">' + esc(d.name) + '</span><span class="t2">' + esc(d.phone || 'без телефона') + '</span><span class="t2">' + st[d.state] + '</span></button>',
+    modal: driverModal },
+  carriers: { list: () => S.d.carriers, cols: ['Название', 'ИНН', 'Контакты', 'Статус'],
+    row: (c, st) => '<tr class="rowlink' + (c.state === 'archived' ? ' arch' : '') + '" data-ef="carriers:' + c.id + '"><td><b style="font-weight:600">' + esc(c.name) + '</b></td><td>' + esc(c.inn || '—') + '</td><td>' + esc(c.contacts || '—') + '</td><td>' + st[c.state] + '</td></tr>',
+    card: (c, st) => '<button class="dc3" data-ef="carriers:' + c.id + '"><span class="t1">' + esc(c.name) + '</span><span class="t2">' + esc(c.inn || 'без ИНН') + '</span><span class="t2">' + st[c.state] + '</span></button>',
+    modal: carrierModal },
+  vehicles: { list: () => S.d.vehicles, cols: ['Госномер', 'Марка, модель', 'Примечание', 'Статус'],
+    row: (v, st) => '<tr class="rowlink' + (v.state === 'archived' ? ' arch' : '') + '" data-ef="vehicles:' + v.id + '"><td><b style="font-weight:600">' + esc(v.plate) + '</b></td><td>' + esc(v.brand || '—') + '</td><td>' + esc(v.note || '—') + '</td><td>' + st[v.state] + '</td></tr>',
+    card: (v, st) => '<button class="dc3" data-ef="vehicles:' + v.id + '"><span class="t1">' + esc(v.plate) + '</span><span class="t2">' + esc(v.brand || 'без марки') + '</span><span class="t2">' + st[v.state] + '</span></button>',
+    modal: vehicleModal },
+  trailers: { list: () => S.d.trailers, cols: ['Госномер', 'Тип', 'Примечание', 'Статус'],
+    row: (v, st) => '<tr class="rowlink' + (v.state === 'archived' ? ' arch' : '') + '" data-ef="trailers:' + v.id + '"><td><b style="font-weight:600">' + esc(v.plate) + '</b></td><td>' + esc(v.type || '—') + '</td><td>' + esc(v.note || '—') + '</td><td>' + st[v.state] + '</td></tr>',
+    card: (v, st) => '<button class="dc3" data-ef="trailers:' + v.id + '"><span class="t1">' + esc(v.plate) + '</span><span class="t2">' + esc(v.type || 'без типа') + '</span><span class="t2">' + st[v.state] + '</span></button>',
+    modal: trailerModal }
+};
 function renderDir() {
   const el = $('#v-dir'), cl = S.refTab === 'clients';
   const stL = { active: '<span class="pill ok">Активный</span>', inactive: '<span class="pill warn">Неактивный</span>', archived: '<span class="pill">Архив</span>' };
   const stT = { active: 'Активный', inactive: 'Неактивный', archived: 'Архив' };
-  const list = (cl ? S.d.clients : S.d.logists).slice().sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-  const rows = list.map(c => cl
-    ? '<tr class="rowlink' + (c.state === 'archived' ? ' arch' : '') + '" data-ec="' + c.id + '"><td><b style="font-weight:600">' + esc(c.name) + '</b></td><td>' + esc(c.inn || '—') + '</td><td>' + esc(c.emails.join(', ')) + '</td><td class="r">' + c.deferral_days + ' ' + dayWord(c) + '</td><td>' + stL[c.state] + '</td></tr>'
-    : '<tr class="rowlink' + (c.state === 'archived' ? ' arch' : '') + '" data-el="' + c.id + '"><td><b style="font-weight:600">' + esc(c.name) + '</b></td><td>' + esc(c.phone || '—') + '</td><td>' + esc(c.email || '—') + '</td><td>' + (c.state === 'archived' ? stL.archived : stL.active) + '</td></tr>').join('');
-  const cards = list.map(c => cl
-    ? '<button class="dc3" data-ec="' + c.id + '"><span class="t1">' + esc(c.name) + '</span><span class="t2">' + esc(c.inn || 'без ИНН') + ' · ' + esc(c.emails.join(', ')) + '</span><span class="t2">Отсрочка ' + c.deferral_days + ' ' + dayWord(c) + ' · ' + stT[c.state] + '</span></button>'
-    : '<button class="dc3" data-el="' + c.id + '"><span class="t1">' + esc(c.name) + '</span><span class="t2">' + esc(c.phone || 'без телефона') + (c.email ? ' · ' + esc(c.email) : '') + '</span><span class="t2">' + (c.state === 'archived' ? 'Архив' : 'Активный') + '</span></button>').join('');
+  const fleet = FLEET_DIR[S.refTab];
+  const seg = DIR_TABS.map(a => '<button data-t="' + a[0] + '" class="' + (S.refTab === a[0] ? 'on' : '') + '">' + a[1] + '</button>').join('');
+  let rows, cards, thead;
+  if (fleet) {
+    const list = fleet.list().slice().sort((a, b) => (a.name || a.plate).localeCompare(b.name || b.plate, 'ru'));
+    rows = list.map(x => fleet.row(x, stL)).join('');
+    cards = list.map(x => fleet.card(x, stT)).join('');
+    thead = fleet.cols.map(h => '<th' + (h === 'Статус' ? '' : '') + '>' + h + '</th>').join('');
+  } else {
+    const list = (cl ? S.d.clients : S.d.logists).slice().sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+    rows = list.map(c => cl
+      ? '<tr class="rowlink' + (c.state === 'archived' ? ' arch' : '') + '" data-ec="' + c.id + '"><td><b style="font-weight:600">' + esc(c.name) + '</b></td><td>' + esc(c.inn || '—') + '</td><td>' + esc(c.emails.join(', ')) + '</td><td class="r">' + c.deferral_days + ' ' + dayWord(c) + '</td><td>' + stL[c.state] + '</td></tr>'
+      : '<tr class="rowlink' + (c.state === 'archived' ? ' arch' : '') + '" data-el="' + c.id + '"><td><b style="font-weight:600">' + esc(c.name) + '</b></td><td>' + esc(c.phone || '—') + '</td><td>' + esc(c.email || '—') + '</td><td>' + (c.state === 'archived' ? stL.archived : stL.active) + '</td></tr>').join('');
+    cards = list.map(c => cl
+      ? '<button class="dc3" data-ec="' + c.id + '"><span class="t1">' + esc(c.name) + '</span><span class="t2">' + esc(c.inn || 'без ИНН') + ' · ' + esc(c.emails.join(', ')) + '</span><span class="t2">Отсрочка ' + c.deferral_days + ' ' + dayWord(c) + ' · ' + stT[c.state] + '</span></button>'
+      : '<button class="dc3" data-el="' + c.id + '"><span class="t1">' + esc(c.name) + '</span><span class="t2">' + esc(c.phone || 'без телефона') + (c.email ? ' · ' + esc(c.email) : '') + '</span><span class="t2">' + (c.state === 'archived' ? 'Архив' : 'Активный') + '</span></button>').join('');
+    thead = cl ? '<th>Название</th><th>ИНН</th><th>Email</th><th class="r">Отсрочка</th><th>Статус</th>' : '<th>ФИО</th><th>Телефон</th><th>Email</th><th>Статус</th>';
+  }
   const emptyH = '<div class="empty"><b>Записей пока нет</b>Нажмите «+», чтобы добавить первую.</div>';
-  el.innerHTML = '<div class="wrap"><div class="pghead"><h1>Справочник</h1><div class="seg"><button data-t="clients" class="' + (cl ? 'on' : '') + '">Клиенты</button><button data-t="logists" class="' + (!cl ? 'on' : '') + '">Логисты</button></div><span class="sp"></span>' +
-    '<button class="btn primary" id="dirAdd">+ ' + (cl ? 'Клиент' : 'Логист') + '</button></div>' +
-    '<div class="panel flush dtbl"><div class="tw"><table class="tbl plain"><thead><tr>' + (cl ? '<th>Название</th><th>ИНН</th><th>Email</th><th class="r">Отсрочка</th><th>Статус</th>' : '<th>ФИО</th><th>Телефон</th><th>Email</th><th>Статус</th>') + '</tr></thead><tbody>' + rows + '</tbody></table>' + (list.length ? '' : emptyH) + '</div></div>' +
+  el.innerHTML = '<div class="wrap"><div class="pghead"><h1>Справочник</h1><div class="seg">' + seg + '</div><span class="sp"></span>' +
+    '<button class="btn primary" id="dirAdd">+ ' + DIR_ADD[S.refTab] + '</button></div>' +
+    '<div class="panel flush dtbl"><div class="tw"><table class="tbl plain"><thead><tr>' + thead + '</tr></thead><tbody>' + rows + '</tbody></table>' + (rows ? '' : emptyH) + '</div></div>' +
     '<div class="dcards">' + (cards || emptyH) + '</div>' +
-    (cl ? '<div class="note">Нажмите на клиента, чтобы изменить. Архивные клиенты недоступны при выборе в рейсе, неактивные — доступны, но с предупреждением. Отсрочка считается от даты получения документов от перевозчика — в календарных или рабочих днях (по календарю из «Настроек»).</div>' : '') + '</div>';
+    (cl ? '<div class="note">Нажмите на клиента, чтобы изменить. Архивные клиенты недоступны при выборе в рейсе, неактивные — доступны, но с предупреждением. Отсрочка считается от даты получения документов от перевозчика — в календарных или рабочих днях (по календарю из «Настроек»).</div>' :
+      fleet ? '<div class="note">Нажмите на запись, чтобы изменить. Архивные записи не предлагаются при оформлении новых рейсов, но остаются в истории старых рейсов.</div>' : '') + '</div>';
 }
 $('#v-dir').addEventListener('click', e => {
   const t = e.target.closest('[data-t]'); if (t) { S.refTab = t.dataset.t; renderDir(); return; }
-  if (e.target.closest('#dirAdd')) { (S.refTab === 'clients' ? clientModal(null) : logistModal(null)); return; }
+  if (e.target.closest('#dirAdd')) {
+    const fd = FLEET_DIR[S.refTab];
+    if (fd) fd.modal(null);
+    else if (S.refTab === 'clients') clientModal(null);
+    else logistModal(null);
+    return;
+  }
+  const ef = e.target.closest('[data-ef]');
+  if (ef) {
+    const parts = ef.dataset.ef.split(':'), fd = FLEET_DIR[parts[0]];
+    if (fd) fd.modal(fd.list().find(x => x.id === parts[1]));
+    return;
+  }
   const ec = e.target.closest('[data-ec]'); if (ec) { clientModal(S.d.clients.find(c => c.id === ec.dataset.ec)); return; }
   const lg = e.target.closest('[data-el]'); if (lg) logistModal(S.d.logists.find(c => c.id === lg.dataset.el));
 });
@@ -1898,6 +2019,113 @@ function logistModal(l) {
       closeModal(); S.cache = {}; toast('Логист сохранён', 'ok');
     } }] });
   $('#lS', el).value = l.state; me(el);
+}
+
+/* ============ Справочники водителей и транспорта ============ */
+const FLEET_STATE = { active: 'Активен', inactive: 'Неактивен', archived: 'Архив' };
+const stPill = s => s === 'archived' ? '<span class="pill">Архив</span>' : s === 'inactive' ? '<span class="pill warn">Неактивен</span>' : '<span class="pill ok">Активен</span>';
+
+/** Блок «Ранее использовавшийся транспорт»: показывается после выбора водителя, только как предложение. */
+async function refreshComboBox() {
+  const box = $('#comboBox'); if (!box) return;
+  const t = S.card && S.card.trip;
+  const locked = !S.newMode && t && (t.locked || (t.status !== 'Черновик' && !S.edit));
+  const hid = $('#card [data-f="driver_id"]');
+  const drvId = hid && !hid.disabled && !hid.readOnly ? hid.value : '';
+  if (!drvId || locked) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  let combos = (S.comboCache = S.comboCache || {})[drvId];
+  if (!combos) {
+    const r = await api('driverCombos', { driver_id: drvId });
+    if (!r.ok) { box.classList.add('hidden'); return; }
+    combos = r.data.combos || [];
+    S.comboCache[drvId] = combos;
+  }
+  const cur = {};
+  ['carrier_id', 'truck_id', 'trailer_id'].forEach(k => { const e = $('#card [data-f="' + k + '"]'); cur[k] = e ? e.value : ''; });
+  const items = combos.filter(c => c.carrier_id !== cur.carrier_id || c.truck_id !== cur.truck_id || c.trailer_id !== cur.trailer_id);
+  if (!items.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box._combos = items;
+  box.innerHTML = '<div class="h">Ранее использовавшийся транспорт</div>' + items.map((c, i) =>
+    '<div class="ci" data-combo="' + i + '"><span>' + esc([c.carrier_name, c.truck_plate, c.trailer_plate].filter(Boolean).join(' · ') || '—') + '</span><small>' +
+    fmtDate(String(c.last_used || '').slice(0, 10)) + (c.uses > 1 ? ' · ' + c.uses + '×' : '') + '</small></div>').join('');
+  box.classList.remove('hidden');
+}
+/** Применяет выбранную комбинацию одним кликом — только по явному нажатию пользователя. */
+function applyCombo(i) {
+  const box = $('#comboBox'); if (!box || !box._combos) return;
+  const c = box._combos[i]; if (!c) return;
+  [['carrier_id', 'carrier'], ['truck_id', 'truck'], ['trailer_id', 'trailer']].forEach(p => {
+    if (!c[p[0]]) return;
+    const e = $('#card [data-f="' + p[0] + '"]'); if (!e) return;
+    const cb = e.closest('.cb'); if (cb && !$('.cbt', cb).readOnly) cbPick(cb, c[p[0]]);
+  });
+  box.classList.add('hidden');
+  toast('Комбинация подставлена — проверьте поля', 'ok');
+}
+function fleetAddModal(kind, cb) {
+  const m = { driver: driverModal, carrier: carrierModal, truck: vehicleModal, trailer: trailerModal }[kind];
+  if (m) m(null, id => { if (cb && cb.isConnected) cbPick(cb, id); });
+}
+function driverModal(d, onSaved) {
+  d = d || { name: '', phone: '', note: '', state: 'active' };
+  const el = modal({ title: d.id ? 'Водитель' : 'Новый водитель', body: '<div class="grid">' +
+    '<label class="fld w2"><span>ФИО *</span><input id="dF" placeholder="Например: Иванов Иван Иванович" value="' + esc(d.name || '') + '"></label>' +
+    '<label class="fld"><span>Телефон</span><input id="dP" type="tel" placeholder="Например: +7 900 123-45-67" value="' + esc(d.phone || '') + '"></label>' +
+    '<label class="fld"><span>Статус</span><select id="dS"><option value="active">Активен</option><option value="inactive">Неактивен</option><option value="archived">Архив (скрыт из выбора)</option></select></label>' +
+    '<label class="fld w2"><span>Примечание</span><input id="dN" placeholder="Например: категория E, опыт с рефрижераторами" value="' + esc(d.note || '') + '"></label></div><div id="mErr"></div>',
+    actions: [{ label: 'Отмена', close: true }, { label: 'Сохранить', cls: 'primary', fn: async () => {
+      const p = { id: d.id, fio: $('#dF', el).value, phone: $('#dP', el).value, note: $('#dN', el).value, state: $('#dS', el).value };
+      const r = await act('saveDriver', p, 'drv:' + (d.id || 'new'), true);
+      if (!r.ok) { $('#mErr', el).innerHTML = errHtml(r); return; }
+      S.comboCache = {}; closeModal(); toast('Водитель сохранён', 'ok'); if (onSaved) onSaved(r.data.id);
+    } }] });
+  $('#dS', el).value = d.state || 'active'; me(el);
+}
+function carrierModal(c, onSaved) {
+  c = c || { name: '', inn: '', contacts: '', note: '', state: 'active' };
+  const el = modal({ title: c.id ? 'Перевозчик' : 'Новый перевозчик', body: '<div class="grid">' +
+    '<label class="fld w2"><span>Название *</span><input id="crN" placeholder="Например: ООО «ТрансЛайн»" value="' + esc(c.name || '') + '"></label>' +
+    '<label class="fld"><span>ИНН</span><input id="crI" inputmode="numeric" placeholder="Например: 7701234567" value="' + esc(c.inn || '') + '"></label>' +
+    '<label class="fld"><span>Контакты</span><input id="crC" placeholder="Например: +7 900 123-45-67, Сергей" value="' + esc(c.contacts || '') + '"></label>' +
+    '<label class="fld"><span>Статус</span><select id="crS"><option value="active">Активен</option><option value="inactive">Неактивен</option><option value="archived">Архив (скрыт из выбора)</option></select></label>' +
+    '<label class="fld w2"><span>Примечание</span><input id="crNt" placeholder="Например: работает по безналу" value="' + esc(c.note || '') + '"></label></div><div id="mErr"></div>',
+    actions: [{ label: 'Отмена', close: true }, { label: 'Сохранить', cls: 'primary', fn: async () => {
+      const p = { id: c.id, name: $('#crN', el).value, inn: $('#crI', el).value, contacts: $('#crC', el).value, note: $('#crNt', el).value, state: $('#crS', el).value };
+      const r = await act('saveCarrier', p, 'car:' + (c.id || 'new'), true);
+      if (!r.ok) { $('#mErr', el).innerHTML = errHtml(r); return; }
+      closeModal(); toast('Перевозчик сохранён', 'ok'); if (onSaved) onSaved(r.data.id);
+    } }] });
+  $('#crS', el).value = c.state || 'active'; me(el);
+}
+function vehicleModal(v, onSaved) {
+  v = v || { plate: '', brand: '', note: '', state: 'active' };
+  const el = modal({ title: v.id ? 'Тягач' : 'Новый тягач', body: '<div class="grid">' +
+    '<label class="fld"><span>Госномер *</span><input id="vP" placeholder="Например: А123ВС 77" value="' + esc(v.plate || '') + '"></label>' +
+    '<label class="fld"><span>Марка, модель</span><input id="vB" placeholder="Например: Volvo FH 460" value="' + esc(v.brand || '') + '"></label>' +
+    '<label class="fld"><span>Статус</span><select id="vS"><option value="active">Активен</option><option value="inactive">Неактивен</option><option value="archived">Архив (скрыт из выбора)</option></select></label>' +
+    '<label class="fld w2"><span>Примечание</span><input id="vN" placeholder="Например: полуприцепное, сцепка 2024 г." value="' + esc(v.note || '') + '"></label></div><div id="mErr"></div>',
+    actions: [{ label: 'Отмена', close: true }, { label: 'Сохранить', cls: 'primary', fn: async () => {
+      const p = { id: v.id, plate: $('#vP', el).value, brand: $('#vB', el).value, note: $('#vN', el).value, state: $('#vS', el).value };
+      const r = await act('saveVehicle', p, 'veh:' + (v.id || 'new'), true);
+      if (!r.ok) { $('#mErr', el).innerHTML = errHtml(r); return; }
+      closeModal(); toast('Тягач сохранён', 'ok'); if (onSaved) onSaved(r.data.id);
+    } }] });
+  $('#vS', el).value = v.state || 'active'; me(el);
+}
+function trailerModal(r, onSaved) {
+  r = r || { plate: '', type: '', note: '', state: 'active' };
+  const el = modal({ title: r.id ? 'Прицеп' : 'Новый прицеп', body: '<div class="grid">' +
+    '<label class="fld"><span>Госномер *</span><input id="tP" placeholder="Например: ВЕ4567 77" value="' + esc(r.plate || '') + '"></label>' +
+    '<label class="fld"><span>Тип прицепа</span><input id="tT" placeholder="Например: штора, рефрижератор" value="' + esc(r.type || '') + '"></label>' +
+    '<label class="fld"><span>Статус</span><select id="tS"><option value="active">Активен</option><option value="inactive">Неактивен</option><option value="archived">Архив (скрыт из выбора)</option></select></label>' +
+    '<label class="fld w2"><span>Примечание</span><input id="tN" placeholder="Например: объём 92 м³" value="' + esc(r.note || '') + '"></label></div><div id="mErr"></div>',
+    actions: [{ label: 'Отмена', close: true }, { label: 'Сохранить', cls: 'primary', fn: async () => {
+      const p = { id: r.id, plate: $('#tP', el).value, type: $('#tT', el).value, note: $('#tN', el).value, state: $('#tS', el).value };
+      const rr = await act('saveTrailer', p, 'trl:' + (r.id || 'new'), true);
+      if (!rr.ok) { $('#mErr', el).innerHTML = errHtml(rr); return; }
+      closeModal(); toast('Прицеп сохранён', 'ok'); if (onSaved) onSaved(rr.data.id);
+    } }] });
+  $('#tS', el).value = r.state || 'active'; me(el);
 }
 
 /* ============ Настройки ============ */
