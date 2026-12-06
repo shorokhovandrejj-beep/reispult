@@ -3,6 +3,7 @@
 
 require('dotenv').config();
 const path = require('path');
+const os = require('os');
 const express = require('express');
 
 require('./db'); // открытие БД + создание схемы
@@ -119,4 +120,13 @@ app.get('/api/methods', (req, res) => res.json(Object.keys(API)));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const PORT = Number(process.env.PORT) || 3000;
-app.listen(PORT, () => console.log('RUTEMO: http://localhost:' + PORT));
+/* 0.0.0.0 — сервер отвечает и на локальном компьютере, и по IP в локальной сети Wi-Fi
+   (можно открыть с телефона и тестировать мобильную версию).
+   При необходимости закрыть только для своего ПК: APP_HOST=127.0.0.1 в .env. */
+const HOST = process.env.APP_HOST || '0.0.0.0';
+app.listen(PORT, HOST, () => {
+  console.log('RUTEMO: http://localhost:' + PORT);
+  const nets = os.networkInterfaces();
+  Object.values(nets).flat().filter(n => n && n.family === 'IPv4' && !n.internal).forEach(n =>
+    console.log('RUTEMO с телефона (тот же Wi-Fi): http://' + n.address + ':' + PORT));
+});
