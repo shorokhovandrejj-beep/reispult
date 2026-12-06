@@ -750,10 +750,10 @@ function cbItems(kind, cur) {
 }
 /** Поле-поиск (клиент, рейс или справочник fleet): вместо длинного выпадающего списка.
  * attrName/textKey — для fleet-полей: скрытый input несёт id (data-f="driver_id"), видимый текст (data-f="driver"). */
-function comboHtml(attrs, val, dis, ph, kind, attrName, textKey) {
+function comboHtml(attrs, val, dis, ph, kind, attrName, textKey, txt) {
   kind = kind || 'client';
   return '<div class="cb" data-kind="' + kind + '"><input type="hidden" ' + attrs + ' value="' + esc(val) + '"><input type="text" class="cbt" autocomplete="off" autocapitalize="off" spellcheck="false"' + (dis ? ' readonly' : '') + (attrName ? ' ' + attrName + '="' + textKey + '"' : '') +
-    ' placeholder="' + esc(ph) + '" value="' + esc(cbText(kind, val) || (attrName ? textKey : '')) + '">' + (dis ? '' : '<button type="button" class="cbx' + (val ? '' : ' hidden') + '" tabindex="-1" aria-label="Очистить">×</button>') + '<div class="cbl hidden"></div></div>';
+    ' placeholder="' + esc(ph) + '" value="' + esc(cbText(kind, val) || (attrName ? (txt || '') : '')) + '">' + (dis ? '' : '<button type="button" class="cbx' + (val ? '' : ' hidden') + '" tabindex="-1" aria-label="Очистить">×</button>') + '<div class="cbl hidden"></div></div>';
 }
 function cbList(cb, typed) {
   const kind = cb.dataset.kind || 'client', hid = $('input[type=hidden]', cb), t = $('.cbt', cb), l = $('.cbl', cb);
@@ -835,7 +835,7 @@ function inputFor(k, val, dis, attr, txt) {
   val = val === null || val === undefined ? '' : val;
   if (t === 'fleet') {
     /* Поле справочника: скрытый input несёт ID (driver_id…), видимый — текст (driver…). txt — прежний текст рейса, если записи в справочнике ещё нет. */
-    return comboHtml((attr || 'data-f') + '="' + k + '_id"', val, dis, PH[k] || '', k, (attr || 'data-f'), k);
+    return comboHtml((attr || 'data-f') + '="' + k + '_id"', val, dis, PH[k] || '', k, (attr || 'data-f'), k, txt);
   }
   if (t === 'client') return comboHtml(a.trim(), val, dis, 'Начните вводить название или ИНН');
   if (t === 'client-old') {
@@ -1423,7 +1423,8 @@ function renderCard() {
   h += '<div class="sec"><h4>Маршрут</h4><div class="grid">' + fld('from_city', t.from_city, dis, { req: 1 }) + fld('to_city', t.to_city, dis, { req: 1 }) + fld('via_points', t.via_points, dis, { w2: 1 }) + '</div></div>';
   h += '<div class="sec"><h4>Сроки и тариф</h4><div class="grid">' + fld('load_date', t.load_date, dis, { req: 1, today: 1 }) + fld('load_time', t.load_time || '12:00', dis) +
     fld('unload_date', t.unload_date, dis, { req: 1, tomorrow: 1 }) + fld('tariff', t.tariff, dis, { req: 1 }) + '</div></div>';
-  h += '<div class="sec"><h4>Перевозка</h4><div class="grid">' + fld('carrier', t.carrier_id, dis, { w2: 1, txt: t.carrier }) + fld('driver', t.driver_id, dis, { txt: t.driver }) + fld('truck', t.truck_id, dis, { txt: t.truck }) + fld('trailer', t.trailer_id, dis, { txt: t.trailer }) + '</div>' +
+  h += '<div class="sec"><h4>Перевозка</h4><div class="grid">' + '<div id="carBox"' + (logHidden ? ' class="vh"' : '') + '>' + fld('carrier', t.carrier_id, dis, { w2: 1, txt: t.carrier }) + '</div>' +
+    fld('driver', t.driver_id, dis, { txt: t.driver }) + fld('truck', t.truck_id, dis, { txt: t.truck }) + fld('trailer', t.trailer_id, dis, { txt: t.trailer }) + '</div>' +
     '<div id="comboBox" class="cbb hidden"></div></div>';
   h += '<div class="sec"><h4>Примечание</h4>' + fld('note', t.note, dis, { w2: 1 }).replace('<span>' + esc(L('note')) + '</span>', '') + '</div></div>';
   if (!isNew) {
@@ -1473,7 +1474,9 @@ cardEl.addEventListener('change', e => {
   if (k === 'category') {
     const own = e.target.value === 'Собственный';
     $('#logBox').classList.toggle('vh', own);
+    const carBox = $('#carBox'); if (carBox) carBox.classList.toggle('vh', own);
     if (own) { const l = $('#card [data-f="logist_id"]'); l.value = ''; mk(l); } // п. 3.2: логист очищается
+    if (own) { const cr = $('#card [data-f="carrier_id"]'); if (cr) { cbPick(cr.closest('.cb'), ''); } refreshComboBox(); } // перевозчик тоже не нужен для собственного транспорта
   }
   if (k === 'client_id') $('#cliInfo').innerHTML = cliHint(e.target.value);
 });
