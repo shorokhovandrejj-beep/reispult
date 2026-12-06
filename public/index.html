@@ -950,6 +950,8 @@ function openTrip(id) { go('disp'); selectTrip(id, true); }
 /* ============ Диспетчерская: фильтры и таблица ============ */
 const NEXT = { 'Черновик': 'Оформлен', 'Оформлен': 'В пути', 'В пути': 'Завершён', 'Завершён': 'Ожидание документов',
   'Ожидание документов': 'Документы получены', 'Документы получены': 'Отправлен клиенту', 'Отправлен клиенту': 'Ожидание оплаты' };
+/** Активные рейсы Диспетчерской: всё, что дальше (Завершён и позднее), живёт в «Документообороте» и «Контроле оплаты». */
+const DISP_STAT = ['Черновик', 'Оформлен', 'В пути'];
 const QF = [
   { k: 'today', t: 'Погрузка сегодня', tip: 'Рейсы с погрузкой сегодня', fn: (t, d) => t.load_date === d },
   { k: 'unload', t: 'Выгрузка сегодня', tip: 'Рейсы с плановой выгрузкой сегодня', fn: (t, d) => t.unload_date === d },
@@ -980,7 +982,7 @@ function fillFilterBar() {
     '<div class="fp' + (hide ? ' hidden' : '') + '" id="fpanel"><div class="frow" style="flex-wrap:wrap"><select id="fsaved" class="fs">' + opt(d.filters.map(x => [x.id, x.name]), '', 'Сохранённые наборы') + '</select>' +
     '<button class="btn" id="fsave" title="Сохранить текущие фильтры как набор">Сохранить набор</button><button class="btn danger hidden" id="fdel">Удалить набор</button>' +
     '<button class="btn show-m" id="trashBtn2">' + trash + '</button></div>' +
-    '<div class="fgrid"><select id="fstatus">' + opt(d.statuses.map(x => [x, x]), f.status, 'Статус') + '</select>' +
+    '<div class="fgrid"><select id="fstatus">' + opt(DISP_STAT.map(x => [x, x]), f.status, 'Статус: все активные') + '</select>' +
     comboHtml('id="fclient"', f.client, false, 'Клиент') +
     '<select id="fcat">' + opt(d.categories.map(x => [x, x]), f.category, 'Категория') + '</select>' +
     '<select id="flog">' + opt(d.logists.map(x => [x.id, x.name]), f.logist, 'Логист') + '</select>' +
@@ -1056,6 +1058,8 @@ function filtered() {
   const qs = QF.filter(x => f.quick.indexOf(x.k) >= 0), toks = normS(f.q).replace(/[()·→]/g, ' ').split(/\s+/).filter(Boolean);
   let rows = S.d.trips.filter(t => {
     if (ids && !ids.has(t.id)) return false;
+    /* Диспетчерская: только активные рейсы. Выборка из плиток (ids) и явно выбранный статус показывают всё как есть. */
+    if (!ids && !f.status && DISP_STAT.indexOf(t.status) < 0) return false;
     if (f.status && t.status !== f.status) return false;
     if (f.client && t.client_id !== f.client) return false;
     if (f.category && t.category !== f.category) return false;
