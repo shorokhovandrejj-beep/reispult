@@ -86,7 +86,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;background-ima
 input:disabled,select:disabled,textarea:disabled,input[readonly],textarea[readonly]{background-color:var(--fill);border-color:var(--line2);color:var(--text2);-webkit-text-fill-color:var(--text2);opacity:1}
 input[readonly]:focus,textarea[readonly]:focus{box-shadow:none;border-color:var(--ctl)}
 input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
-.fld{display:grid;gap:3px;font-size:11.5px;color:var(--muted);font-weight:500;align-content:start;min-width:0}
+.fld{display:grid;gap:3px;font-size:11.5px;color:var(--muted);font-weight:500;align-content:start;min-width:0;position:relative}
 .fld.w2{grid-column:1/-1}
 .fld.req>span::after{content:' *';color:var(--bad)}
 .tdy{justify-self:start;border:0;background:none;color:var(--accent-text);font-size:11.5px;padding:0;font-weight:600}
@@ -936,6 +936,8 @@ $('#bnav').addEventListener('click', e => {
 if (mq.addEventListener) mq.addEventListener('change', () => { if (!S.d) return; renderTable(); if (S.view === 'docs') renderDocs(); if (S.view === 'pay') renderPay(); if (S.view === 'cal') renderCal(); if (S.view === 'dir') renderDir(); if (S.view === 'an') loadAn(); });
 $('#nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); });
 function showPanel() { document.body.classList.remove('card-hidden'); document.body.classList.add('card-open'); }
+/* Клик вне списка подсказок городов закрывает его */
+document.addEventListener('click', e => { if (cityDd && !e.target.closest('.cityd')) closeCityDd(); });
 /* Клик по тёмному фону закрывает модальную карточку */
 $('#v-disp').addEventListener('click', e => { if (document.body.classList.contains('card-modal') && e.target.id === 'v-disp') closeCard(); });
 async function newTripForm(prefill) {
@@ -957,6 +959,7 @@ async function closeCard() {
 }
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
+  if (cityDd) { closeCityDd(); return; }
   if ($('.cbl:not(.hidden)')) { cbCloseAll(); return; }
   if ($('.ov')) { closeModal(); return; }
   if (S.view === 'disp' || document.body.classList.contains('card-modal')) closeCard();
@@ -1175,7 +1178,7 @@ function applyDelta(d) {
   if (d.removeTrips) { const rm = {}; d.removeTrips.forEach(i => { rm[i] = true; }); D.trips = D.trips.filter(t => !rm[t.id]); }
   if (d.payments) { const ids = Object.keys(d.payments); D.payments = D.payments.filter(p => ids.indexOf(p.trip_id) < 0); ids.forEach(i => { D.payments = D.payments.concat(d.payments[i]); }); }
   if (d.history) { const ids = Object.keys(d.history); D.history = D.history.filter(h => ids.indexOf(h.trip_id) < 0); ids.forEach(i => { D.history = D.history.concat(d.history[i]); }); }
-  ['tasks', 'clients', 'logists', 'filters', 'trash', 'drivers', 'carriers', 'vehicles', 'trailers'].forEach(k => { if (d[k]) { D[k] = d[k]; if (k !== 'tasks') bar = true; } });
+  ['tasks', 'clients', 'logists', 'filters', 'trash', 'drivers', 'carriers', 'vehicles', 'trailers', 'cities'].forEach(k => { if (d[k]) { D[k] = d[k]; if (k !== 'tasks' && k !== 'cities') bar = true; } });
   reindex();
   if (bar) fillFilterBar(); else renderQuick();
   renderTable(); renderCounter(); renderBadge();
@@ -1433,6 +1436,7 @@ function goTab(name) {
 }
 function renderCard() {
   const box = $('#card');
+  closeCityDd();
   if (!S.newMode && !S.card) {
     box.innerHTML = '<div class="chead"><div></div><button class="ib x" id="cardClose" aria-label="Закрыть (Esc)" title="Закрыть (Esc)">' + ico('x', 18) + '</button></div>' +
       '<div class="empty" style="margin:auto"><b>Рейс не выбран</b>Выберите рейс в списке или создайте новый.<br><br><button class="btn primary" id="emptyNew">+ Новый рейс</button></div>';
@@ -1511,8 +1515,37 @@ cardEl.addEventListener('input', e => {
   if (e.target.dataset.f === 'from_city' || e.target.dataset.f === 'to_city') {
     const g = k => ($('#card [data-f="' + k + '"]').value || '…');
     $('#chRoute').textContent = g('from_city') + ' → ' + g('to_city');
+    showCityDd(e.target);
   }
 });
+
+/* ====== Подсказки городов (единый справочник погрузка/выгрузка) ====== */
+let cityDd = null; // текущий открытый список подсказок
+function closeCityDd() { if (cityDd) { cityDd.remove(); cityDd = null; } }
+function showCityDd(inp) {
+  closeCityDd();
+  const q = inp.value.trim().toLowerCase();
+  if (q.length < 3 || !S.d.cities || !S.d.cities.length) return;
+  const starts = [], incl = [];
+  S.d.cities.forEach(n => { const l = n.toLowerCase(); if (l === q) return; if (l.startsWith(q)) starts.push(n); else if (l.includes(q)) incl.push(n); });
+  const list = starts.concat(incl).slice(0, 8);
+  if (!list.length) return;
+  const dd = document.createElement('div');
+  dd.className = 'cbl cityd';
+  dd.innerHTML = list.map(n => '<div class="cbo" data-city="' + esc(n) + '">' + esc(n) + '</div>').join('');
+  dd._inp = inp;
+  inp.closest('.fld').appendChild(dd);
+  cityDd = dd;
+}
+function pickCity(name) {
+  if (!cityDd || !cityDd._inp) return;
+  const inp = cityDd._inp;
+  inp.value = name; mk(inp); S.dirty = true;
+  closeCityDd();
+  const g = k => ($('#card [data-f="' + k + '"]').value || '…');
+  const r = $('#chRoute'); if (r) r.textContent = g('from_city') + ' → ' + g('to_city');
+  inp.focus();
+}
 cardEl.addEventListener('change', e => {
   const k = e.target.dataset.f; if (!k) return;
   S.dirty = true;
@@ -1527,6 +1560,7 @@ cardEl.addEventListener('change', e => {
   if (k === 'client_id') $('#cliInfo').innerHTML = cliHint(e.target.value);
 });
 cardEl.addEventListener('click', async e => {
+  const cc = e.target.closest('.cityd .cbo'); if (cc) { pickCity(cc.dataset.city); return; }
   const ci = e.target.closest('#comboBox .ci'); if (ci) { applyCombo(Number(ci.dataset.combo)); return; }
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.tab) { goTab(b.dataset.tab); return; }

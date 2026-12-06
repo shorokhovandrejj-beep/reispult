@@ -10,6 +10,7 @@ const { findTrip, findAnyTrip } = require('../dto');
 const { allowedTargets, requiredKeys, requiredForStatus, missing, checkRev } = require('../rules');
 const { log, nameOf, diffTrip, addHistory } = require('../journal');
 const { resolveTripFleet, recordCombo } = require('./fleet');
+const { upsertCities } = require('./cities');
 
 const TRIP_COLS = ['id', 'number', 'client_id', 'category', 'logist_id', 'from_city', 'via_points', 'to_city',
   'load_date', 'unload_date', 'tariff', 'order_no', 'carrier', 'driver', 'truck', 'trailer',
@@ -107,6 +108,7 @@ function createTrip(p) {
     .run(...TRIP_COLS.map(c => t[c]));
   addHistory(t.id, '', 'Черновик', 'создание');
   recordCombo(t); // для черновика no-op; комбинация запишется при смене статуса
+  upsertCities(t); // города рейса попадают в единый справочник городов
   log('Рейс', t.id, t.id, 'создание', [{ field: 'Рейс', old: '', nw: '№' + t.number + ' · ' + nameOf('client_id', t.client_id) + ' · ' + t.from_city + ' → ' + t.to_city }]);
   return { id: t.id, number: t.number };
 }
@@ -131,6 +133,7 @@ function updateTrip(p) {
   const changes = diffTrip(t, next);
   writeTrip(next);
   recordCombo(next);
+  upsertCities(next); // города рейса попадают в единый справочник городов
   const logRows = autoTo ? [{ field: 'Статус', old: t.status, nw: autoTo }].concat(changes) : changes;
   if (logRows.length) log('Рейс', t.id, t.id, 'изменение', logRows);
   if (autoTo) addHistory(t.id, t.status, autoTo, 'авто');

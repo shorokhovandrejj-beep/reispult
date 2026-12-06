@@ -211,6 +211,10 @@ CREATE TABLE IF NOT EXISTS trip_combos (
   uses INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (driver_id, carrier_id, truck_id, trailer_id)
 );
+CREATE TABLE IF NOT EXISTS cities (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE
+);
 `);
 
 /* Добавляем колонки-ссылки в существующую таблицу trips (для старых БД):

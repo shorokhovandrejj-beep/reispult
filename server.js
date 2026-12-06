@@ -15,6 +15,7 @@ const tasks = require('./src/api/tasks');
 const dirs = require('./src/api/dirs');
 const reports = require('./src/api/reports');
 const fleet = require('./src/api/fleet');
+const cities = require('./src/api/cities');
 const { delta } = require('./src/api/read');
 const { AppError } = require('./src/apperror');
 
@@ -29,8 +30,8 @@ const API = {
   getTrip:         { fn: read.getTrip },
   transitionCheck: { fn: trips.transitionCheck },
 
-  createTrip:  { fn: trips.createTrip,  write: true, delta: (p, r) => ({ trips: [r.id], history: true }) },
-  updateTrip:  { fn: trips.updateTrip,  write: true, delta: (p, r) => ({ trips: [r.id], history: true }) },
+  createTrip:  { fn: trips.createTrip,  write: true, delta: (p, r) => ({ trips: [r.id], history: true, cities: true }) },
+  updateTrip:  { fn: trips.updateTrip,  write: true, delta: (p, r) => ({ trips: [r.id], history: true, cities: true }) },
   changeStatus:{ fn: trips.changeStatus,write: true, delta: (p, r) => ({ trips: [r.id], history: true }) },
   deleteTrip:  { fn: trips.deleteTrip,  write: true, delta: (p, r) => ({ remove: [r.id], trash: true, tasks: true }) },
   restoreTrip: { fn: trips.restoreTrip, write: true, delta: (p, r) => ({ trips: [r.id], payments: true, history: true, trash: true, tasks: true }) },
@@ -60,6 +61,7 @@ const API = {
   saveVehicle:  { fn: fleet.saveVehicle,  write: true, delta: () => ({ vehicles: true }) },
   saveTrailer:  { fn: fleet.saveTrailer,  write: true, delta: () => ({ trailers: true }) },
   driverCombos: { fn: fleet.driverCombos },
+  citiesList:   { fn: cities.citiesList },
 
   dashboard:      { fn: reports.dashboard },
   analytics:      { fn: reports.analytics },

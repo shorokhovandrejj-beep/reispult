@@ -9,6 +9,7 @@ const { tripDto, clientDto, logistDto, payDto, histDto, taskDto,
   tasksList, trashList, filtersList, findTrip,
   driversList, carriersList, vehiclesList, trailersList } = require('../dto');
 const { getSettings, getLastUi } = require('../settings');
+const { citiesList } = require('./cities');
 const { todayStr } = require('../dates');
 const { AppError } = require('../apperror');
 
@@ -44,6 +45,7 @@ function delta(sp) {
   if (sp.vehicles) d.vehicles = vehiclesList();
   if (sp.trailers) d.trailers = trailersList();
   if (sp.filters) d.filters = filtersList();
+  if (sp.cities) d.cities = citiesList();
   return d;
 }
 
@@ -64,6 +66,7 @@ function bootstrap() {
     trips: ctx.trips.map(t => tripDto(t, ctx)), trash: trashList(ctx),
     clients: ctx.clients.map(clientDto), logists: ctx.logists.map(logistDto), filters: filtersList(),
     drivers: driversList(), carriers: carriersList(), vehicles: vehiclesList(), trailers: trailersList(),
+    cities: citiesList(),
     payments: ctx.payments.map(payDto),
     history: db.prepare('SELECT * FROM trip_history').all().filter(h => ctx.live[h.trip_id]).map(histDto),
     tasks: tasksList(ctx), trans, reqMap,
