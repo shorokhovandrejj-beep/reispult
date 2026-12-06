@@ -15,7 +15,7 @@ const TRIP_COLS = ['id', 'number', 'client_id', 'category', 'logist_id', 'from_c
   'load_date', 'unload_date', 'tariff', 'order_no', 'carrier', 'driver', 'truck', 'trailer',
   'driver_id', 'carrier_id', 'truck_id', 'trailer_id',
   'assignment_no', 'assignment_date', 'etrn_no', 'etrn_date', 'docs_received_date', 'docs_delivered_date',
-  'invoice_no', 'note', 'status', 'created_at', 'updated_at', 'load_time', 'deleted_at', 'rev', 'cargo_no'];
+  'invoice_no', 'note', 'status', 'created_at', 'updated_at', 'load_time', 'unload_time', 'deleted_at', 'rev', 'cargo_no'];
 
 /* ---- валидация полей (аналог clean_) ---- */
 function clean(fields) {
@@ -33,7 +33,7 @@ function clean(fields) {
     }
     v = String(v).trim();
     if (DATE_FIELDS.indexOf(k) >= 0 && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new AppError('Неверный формат даты: ' + LABELS[k]);
-    if (k === 'load_time' && v && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new AppError('Время погрузки указывается как ЧЧ:ММ.');
+    if ((k === 'load_time' || k === 'unload_time') && v && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new AppError('Время указывается как ЧЧ:ММ.');
     if (k === 'category' && v && CATEGORIES.indexOf(v) < 0) throw new AppError('Неизвестная категория: ' + v);
     out[k] = v;
   });
@@ -96,6 +96,7 @@ function createTrip(p) {
   const miss = missing(f, BASE_REQ);
   if (miss.length) throw new AppError('Заполните обязательные поля для черновика.', miss);
   if (!f.load_time) f.load_time = '12:00'; // время погрузки по умолчанию
+  if (!f.unload_time) f.unload_time = '12:00'; // время выгрузки по умолчанию
   checkRefs(f, null);
   Object.assign(f, resolveTripFleet(p.fields, null)); // справочники: id + текстовый снапшот
   applyCategoryRule(f); // после resolveTripFleet: «Собственный» очищает логиста и перевозчика даже из формы
@@ -120,6 +121,7 @@ function updateTrip(p) {
   Object.assign(next, resolveTripFleet(p.fields, t)); // справочники: id + снапшот + сброс ссылки при ручном тексте
   applyCategoryRule(next);
   if (!next.load_time) next.load_time = '12:00';
+  if (!next.unload_time) next.unload_time = '12:00';
   const autoTo = docsAutoAdvance(t, next); // документы: даты определяют статус
   if (autoTo) next.status = autoTo;
   const miss = missing(next, requiredForStatus(next));

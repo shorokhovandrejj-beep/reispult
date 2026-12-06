@@ -25,7 +25,7 @@ const BACK = {
 const LABELS = {
   client_id: 'Клиент', category: 'Категория', logist_id: 'Логист',
   from_city: 'Город отправления', via_points: 'Промежуточные точки', to_city: 'Город назначения',
-  load_date: 'Дата погрузки', load_time: 'Время погрузки', unload_date: 'Плановая дата выгрузки', tariff: 'Тариф',
+  load_date: 'Дата погрузки', load_time: 'Время погрузки', unload_date: 'Плановая дата выгрузки', unload_time: 'Время выгрузки', tariff: 'Тариф',
   cargo_no: 'Номер Карго', order_no: 'Номер заказа / груза', carrier: 'Перевозчик', driver: 'Водитель', truck: 'Тягач', trailer: 'Прицеп',
   assignment_no: 'Номер поручения', assignment_date: 'Дата поручения',
   etrn_no: 'Номер ЭТрН', etrn_date: 'Дата создания ЭТрН',

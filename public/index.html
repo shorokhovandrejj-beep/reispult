@@ -79,7 +79,8 @@ input::placeholder,textarea::placeholder{color:var(--hint);font-weight:400;opaci
 input:not([type=checkbox]):not([type=hidden]),select,textarea{border:1px solid var(--ctl);background-color:#fff;border-radius:var(--rc);padding:0 10px;width:100%;min-width:0;transition:border-color .1s,box-shadow .1s}
 input:not([type=checkbox]):not([type=hidden]),select{height:var(--h)}
 textarea{padding:7px 10px;min-height:76px;resize:vertical;line-height:1.45}
-input[type=date],input[type=time],input[type=month]{-webkit-appearance:none;appearance:none;display:block;text-align:left}
+input[type=date],input[type=time],input[type=month]{-webkit-appearance:none;appearance:none;display:block;text-align:center;font-variant-numeric:tabular-nums}
+input[type=date]::-webkit-calendar-picker-indicator,input[type=time]::-webkit-calendar-picker-indicator,input[type=month]::-webkit-calendar-picker-indicator{margin:0;padding:0}
 input:not([type=checkbox]):focus,select:focus,textarea:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 2px rgba(255,106,43,.2)}
 select{appearance:none;-webkit-appearance:none;padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235a6270' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;text-overflow:ellipsis}
 input:disabled,select:disabled,textarea:disabled,input[readonly],textarea[readonly]{background-color:var(--fill);border-color:var(--line2);color:var(--text2);-webkit-text-fill-color:var(--text2);opacity:1}
@@ -248,8 +249,7 @@ table{border-collapse:collapse;width:100%}
 .trans .next-t{background:var(--accent)!important;border-color:#ee5a1a!important;color:var(--accent-ink)!important;font-weight:600!important}
 .trans .moreT{height:26px;border:1px dashed var(--ctl);background:none;border-radius:var(--rc);padding:0 9px;font-size:12px;color:var(--muted)}
 .trans .trrest{display:contents}
-.ctabs{display:flex;padding:0 10px;border-bottom:1px solid var(--line);margin-top:10px;overflow-x:auto;scrollbar-width:none}
-.ctabs::-webkit-scrollbar{display:none}
+.ctabs{display:flex;flex-wrap:wrap;padding:0 10px;border-bottom:1px solid var(--line);margin-top:10px}
 .ctab{border:0;background:none;height:36px;padding:0 11px;color:var(--muted);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px;display:flex;align-items:center;gap:6px;white-space:nowrap}
 .ctab:hover{color:var(--ink)}
 .ctab.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
@@ -262,6 +262,8 @@ table{border-collapse:collapse;width:100%}
 .sec .shd{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 .sec .shd h4{margin:0}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* пара «дата + время»: на узких экранах остаётся в одну строку, дата шире */
+.grid.dates{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
 .cfoot{display:flex;gap:6px;padding:10px 16px;border-top:1px solid var(--line);background:var(--fill);flex-wrap:wrap}
 .vh{visibility:hidden}
 .pl{display:grid;margin-top:6px}
@@ -426,6 +428,7 @@ button.arow:hover{background:var(--fill)}
   .btn{height:40px;font-size:14px}.btn.sm{height:34px;font-size:13px}.ib{width:36px;height:36px}.ib.bd{width:42px;height:42px}
   .fld{font-size:12px;gap:4px}
   .grid{grid-template-columns:1fr;gap:12px}
+  .grid.dates{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:8px}
   .cbt{padding-right:34px!important}.cbx{top:7px;right:5px}
   .fgrid{grid-template-columns:1fr 1fr}
   .fs{width:100%;flex:1 1 100%}
@@ -481,6 +484,8 @@ button.arow:hover{background:var(--fill)}
   .dcards .dc3 .t2{color:var(--muted);font-size:12.5px}
   .dtbl{display:none}
   .wrap{gap:12px}
+  .ctabs{padding:0 6px}
+  .ctab{padding:0 8px;flex:1 1 auto;justify-content:center}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
@@ -724,7 +729,7 @@ async function copyWithToast(text, okMsg) {
 
 /* ============ Поля ============ */
 const FTYPE = { client_id: 'client', category: 'category', logist_id: 'logist', load_date: 'date', unload_date: 'date', assignment_date: 'date',
-  etrn_date: 'date', docs_received_date: 'date', docs_delivered_date: 'date', load_time: 'time', tariff: 'money', note: 'textarea',
+  etrn_date: 'date', docs_received_date: 'date', docs_delivered_date: 'date', load_time: 'time', unload_time: 'time', tariff: 'money', note: 'textarea',
   driver: 'fleet', carrier: 'fleet', truck: 'fleet', trailer: 'fleet' };
 const PH = { from_city: 'Например: Москва', to_city: 'Например: Казань', via_points: 'Например: Нижний Новгород, Владимир', order_no: 'Например: ЗК-2026/145',
   cargo_no: 'Например: 000123456', carrier: 'Например: ООО «ТрансЛайн»', driver: 'Например: Иванов Иван Иванович', truck: 'Например: А123ВС 77', trailer: 'Например: ВЕ4567 77',
@@ -1446,8 +1451,9 @@ function renderCard() {
     fld('cargo_no', t.cargo_no, dis) + fld('order_no', t.order_no, dis) + fld('category', t.category, dis, { req: !draftReq }) +
     '<div id="logBox"' + (logHidden ? ' class="vh"' : '') + '>' + fld('logist_id', t.logist_id, dis, { req: !draftReq && t.category === 'Экспедиция' }) + '</div></div></div>';
   h += '<div class="sec"><h4>Маршрут</h4><div class="grid">' + fld('from_city', t.from_city, dis, { req: 1 }) + fld('to_city', t.to_city, dis, { req: 1 }) + fld('via_points', t.via_points, dis, { w2: 1 }) + '</div></div>';
-  h += '<div class="sec"><h4>Сроки и тариф</h4><div class="grid">' + fld('load_date', t.load_date, dis, { req: 1, today: 1 }) + fld('load_time', t.load_time || '12:00', dis) +
-    fld('unload_date', t.unload_date, dis, { req: 1, tomorrow: 1 }) + fld('tariff', t.tariff, dis, { req: 1 }) + '</div></div>';
+  h += '<div class="sec"><h4>Сроки и тариф</h4><div class="grid dates">' + fld('load_date', t.load_date, dis, { req: 1, today: 1 }) + fld('load_time', t.load_time || '12:00', dis) +
+    fld('unload_date', t.unload_date, dis, { req: 1, tomorrow: 1 }) + fld('unload_time', t.unload_time || '12:00', dis) + '</div>' +
+    '<div class="grid" style="margin-top:10px">' + fld('tariff', t.tariff, dis, { req: 1 }) + '</div></div>';
   h += '<div class="sec"><h4>Перевозка</h4><div class="grid">' + '<div id="carBox"' + (logHidden ? ' class="vh"' : '') + '>' + fld('carrier', t.carrier_id, dis, { w2: 1, txt: t.carrier }) + '</div>' +
     fld('driver', t.driver_id, dis, { txt: t.driver }) + fld('truck', t.truck_id, dis, { txt: t.truck }) + fld('trailer', t.trailer_id, dis, { txt: t.trailer }) + '</div>' +
     '<div id="comboBox" class="cbb hidden"></div></div>';

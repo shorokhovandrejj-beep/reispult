@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS trips (
   created_at TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT '',
   load_time TEXT NOT NULL DEFAULT '',
+  unload_time TEXT NOT NULL DEFAULT '',
   deleted_at TEXT NOT NULL DEFAULT '',
   rev INTEGER NOT NULL DEFAULT 0,
   cargo_no TEXT NOT NULL DEFAULT ''
@@ -216,7 +217,7 @@ CREATE TABLE IF NOT EXISTS trip_combos (
    CREATE TABLE IF NOT EXISTS их не добавит, поэтому проверяем PRAGMA table_info. */
 (function addTripLinkColumns() {
   const cols = db.prepare('PRAGMA table_info(trips)').all().map(c => c.name);
-  for (const c of ['driver_id', 'carrier_id', 'truck_id', 'trailer_id']) {
+  for (const c of ['driver_id', 'carrier_id', 'truck_id', 'trailer_id', 'unload_time']) {
     if (!cols.includes(c)) db.exec(`ALTER TABLE trips ADD COLUMN ${c} TEXT NOT NULL DEFAULT '';`);
   }
 })();
