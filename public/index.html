@@ -154,6 +154,21 @@ button.tile:hover{background:var(--fill)}
 .drow .d2{font-weight:500}
 .drow .d3{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
 @media (max-width:1000px){.docs2{grid-template-columns:1fr}}
+/* Документооборот: единая таблица (ПК) + фильтры-чипы */
+.dchipbar{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
+.dtblw{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;margin-top:12px;background:var(--surface)}
+.dtbl{width:100%;border-collapse:collapse}
+.dtbl th{text-align:left;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--fill);white-space:nowrap}
+.dtbl td{padding:9px 10px;border-top:1px solid var(--line2);vertical-align:middle;font-size:13px}
+.dtbl td:first-child{font-weight:600;white-space:nowrap}
+.dtbl tr.dt{cursor:pointer}
+.dtbl tr.dt.t-ok{background:#f3faf5}
+.dtbl tr.dt.t-warn{background:#fff8ef}
+.dtbl tr.dt.t-bad{background:#fdf1f1}
+.dtbl tr.dt:hover{background:var(--accent-soft)}
+.dtbl .sub{color:var(--muted);font-size:12px;margin-top:1px}
+#v-docs .docs2{margin-top:16px}
+@media (min-width:901px){#v-docs .docs2{display:none}}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .kv{display:flex;justify-content:space-between;gap:14px;padding:6px 0;border-bottom:1px solid var(--line2);font-size:13px}
 .kv:last-child{border-bottom:0}
@@ -238,6 +253,8 @@ table{border-collapse:collapse;width:100%}
 body.card-modal #v-disp{display:block;position:fixed;inset:0;z-index:65;background:rgba(15,23,42,.45);overflow:hidden}
 body.card-modal #v-disp .list{display:none}
 body.card-modal #card{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(960px,calc(100vw - 48px));height:min(88vh,920px);border-radius:12px;border:1px solid var(--line);box-shadow:0 24px 64px rgba(15,23,42,.28);z-index:70}
+/* Карточка, открытая из Документооборота: боковая панель справа (ПК); на телефоне — полноэкранный слайд из media-блока */
+body.card-dock #card{left:auto;right:0;top:0;transform:none;width:min(600px,100vw);height:100%;max-height:100%;border-radius:0;border:0;border-left:1px solid var(--line);box-shadow:-18px 0 44px rgba(15,23,42,.22)}
 .chead{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .chead .back{display:none}
 .chead>div:first-of-type{flex:1;min-width:0}
@@ -492,6 +509,7 @@ button.arow:hover{background:var(--fill)}
   .dcards .dc3 .t1{font-weight:600;font-size:14px}
   .dcards .dc3 .t2{color:var(--muted);font-size:12.5px}
   .dtbl{display:none}
+  .dchipbar,.dtblw{display:none}
   .wrap{gap:12px}
   .ctabs{padding:0 6px}
   .ctab{padding:0 8px;flex:1 1 auto;justify-content:center}
@@ -954,7 +972,7 @@ async function closeCard() {
   if (S.dirty && !(await ask('Есть несохранённые изменения. Закрыть карточку без сохранения?', 'Закрыть'))) return;
   S.dirty = false; S.newMode = false; S.sel = null; S.card = null; S.prefill = null;
   document.body.classList.add('card-hidden'); document.body.classList.remove('card-open');
-  document.body.classList.remove('card-modal'); $('#v-disp').hidden = S.view !== 'disp';
+  document.body.classList.remove('card-modal', 'card-dock'); $('#v-disp').hidden = S.view !== 'disp';
   renderCard(); markSel();
 }
 document.addEventListener('keydown', e => {
@@ -966,7 +984,11 @@ document.addEventListener('keydown', e => {
 });
 /** Открыть рейс из любого раздела (вне Диспетчерской — модальным окном поверх текущего раздела) */
 function openTrip(id) {
-  if (S.view !== 'disp') { document.body.classList.add('card-modal'); $('#v-disp').hidden = false; }
+  if (S.view !== 'disp') {
+    document.body.classList.add('card-modal');
+    document.body.classList.toggle('card-dock', S.view === 'docs'); // из Документооборота — боковая панель справа
+    $('#v-disp').hidden = false;
+  }
   selectTrip(id, true);
 }
 
@@ -1731,16 +1753,50 @@ function docsRow(t, today) {
 function docsBlock(rows, today, emptyText) {
   return rows.length ? rows.map(t => docsRow(t, today)).join('') : '<div class="note" style="margin-top:10px">' + emptyText + '</div>';
 }
+/* Единая таблица (ПК): оба этапа в одной строке, подсветка по срокам ожидания */
+let docsF = 'all'; // выбранный фильтр: all | a | b | att
+function docsTableRow(t, today) {
+  const stage = docsStage(t);
+  const n = docsDays(t, today);
+  const cls = n !== null && n >= 7 ? 't-bad' : n !== null && n >= 3 ? 't-warn' : 't-ok';
+  const drvCell = t.docs_received_date
+    ? '<span class="pill acc">Получены · ' + fmtS(t.docs_received_date) + '</span>'
+    : (n !== null ? docsDayChip(t, today) : '<span class="pill">ждём</span>');
+  const cliCell = stage === 'b'
+    ? '<span class="pill warn">Не отправлены</span> ' + docsDayChip(t, today)
+    : '<span class="sub">—</span>';
+  const btn = stage === 'a'
+    ? '<button class="btn sm primary" data-docrecv="' + t.id + '">Получены</button>'
+    : '<button class="btn sm primary" data-docsend="' + t.id + '">Доставить</button>';
+  return '<tr class="dt ' + cls + '" data-id="' + t.id + '">' +
+    '<td>№' + t.number + '</td>' +
+    '<td>' + badge(t.status) + '</td>' +
+    '<td><b>' + esc(t.client_name) + '</b><div class="sub">' + esc(t.from_city) + ' → ' + esc(t.to_city) + '</div></td>' +
+    '<td>' + drvCell + '</td>' +
+    '<td>' + cliCell + '</td>' +
+    '<td style="text-align:right;white-space:nowrap">' + btn + '</td></tr>';
+}
 function renderDocs() {
   const el = $('#v-docs'), today = todayMsk();
   const sortBy = (arr, key) => arr.sort((x, y) => (x[key] || '9999-99-99') < (y[key] || '9999-99-99') ? -1 : 1); // старые сверху
   const a = sortBy(S.d.trips.filter(t => docsStage(t) === 'a'), 'unload_date');
   const b = sortBy(S.d.trips.filter(t => docsStage(t) === 'b'), 'docs_received_date');
+  const all = a.concat(b);
+  const att = all.filter(t => { const n = docsDays(t, today); return n !== null && n >= 3; });
+  const shown = docsF === 'a' ? a : docsF === 'b' ? b : docsF === 'att' ? att : all;
+  const tableRows = shown.slice().sort((x, y) => (docsDays(y, today) === null ? -1 : docsDays(y, today)) - (docsDays(x, today) === null ? -1 : docsDays(x, today)) || (y.number - x.number));
+  const chips = [['all', 'Все', all.length], ['a', 'Ждём от водителей', a.length], ['b', 'Ждём отправки', b.length], ['att', 'Требуют внимания', att.length]]
+    .map(f => '<button class="qb' + (docsF === f[0] ? ' on' : '') + '" data-docf="' + f[0] + '">' + f[1] + '<span class="c">' + f[2] + '</span></button>').join('');
   el.innerHTML = '<div class="wrap"><div class="pghead"><h1>Документооборот</h1></div>' +
     '<div class="tiles k3">' +
       '<button class="tile' + (a.length ? ' t-warn' : ' t-ok') + '" data-docjump="docsA"><span class="l">Ждём документы от водителя</span><span class="v">' + a.length + '</span><span class="s">рейсы после выгрузки</span></button>' +
       '<button class="tile' + (b.length ? ' t-warn' : ' t-ok') + '" data-docjump="docsB"><span class="l">Ждём отправки клиенту</span><span class="v">' + b.length + '</span><span class="s">документы у нас</span></button>' +
     '</div>' +
+    '<div class="dchipbar">' + chips + '</div>' +
+    (tableRows.length
+      ? '<div class="dtblw"><table class="dtbl"><thead><tr><th>№</th><th>Статус</th><th>Клиент — маршрут</th><th>Документы водителя</th><th>Клиенту</th><th></th></tr></thead><tbody>' +
+        tableRows.map(t => docsTableRow(t, today)).join('') + '</tbody></table></div>'
+      : '<div class="panel" style="margin-top:12px;padding:14px 16px"><div class="note" style="margin:0">Нет рейсов по выбранному фильтру.</div></div>') +
     '<div class="docs2">' +
       '<div class="panel"><div class="pt">1 · Документы от водителя</div><div class="note">Считаем календарные дни с даты выгрузки. Кнопка отмечает получение документов — статус станет «Документы получены».</div><div id="docsA">' + docsBlock(a, today, 'Все документы от водителей получены.') + '</div></div>' +
       '<div class="panel"><div class="pt">2 · Отправка клиенту</div><div class="note">Кнопка открывает окно: дата отправки и номер счёта. После сохранения статус станет «Ожидание оплаты».</div><div id="docsB">' + docsBlock(b, today, 'Все документы отправлены клиентам.') + '</div></div>' +
@@ -1768,6 +1824,8 @@ function sendDocsModal(id) {
 $('#v-docs').addEventListener('click', async e => {
   const jump = e.target.closest('[data-docjump]');
   if (jump) { const box = $('#' + jump.dataset.docjump); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  const chip = e.target.closest('[data-docf]');
+  if (chip) { docsF = chip.dataset.docf; renderDocs(); return; }
   const recv = e.target.closest('[data-docrecv]');
   if (recv) {
     e.stopPropagation();
@@ -1778,7 +1836,9 @@ $('#v-docs').addEventListener('click', async e => {
   const send = e.target.closest('[data-docsend]');
   if (send) { e.stopPropagation(); sendDocsModal(send.dataset.docsend); return; }
   const row = e.target.closest('.drow[data-id]');
-  if (row) openTrip(row.dataset.id);
+  if (row) { openTrip(row.dataset.id); return; }
+  const tr = e.target.closest('tr.dt[data-id]');
+  if (tr) openTrip(tr.dataset.id);
 });
 
 /* ============ Контроль оплаты ============ */
