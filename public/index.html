@@ -412,6 +412,15 @@ button.arow:hover{background:var(--fill)}
 .toast{position:fixed;left:50%;bottom:calc(var(--bh) + 20px);transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:var(--rc);z-index:95;max-width:92vw;box-shadow:0 8px 24px rgba(0,0,0,.25);font-weight:500}
 .toast.err2{background:var(--bad)}.toast.ok{background:#1f7a45}
 .fatal{max-width:560px;margin:80px auto;padding:20px;background:#fff;border-radius:var(--r);border:1px solid var(--line)}
+/* Экран входа (SaaS ЭТАП 1) */
+#authOv{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:var(--bg);padding:16px;overflow:auto}
+.authCard{width:min(420px,100%);background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:26px 24px;box-shadow:var(--sh,0 10px 30px rgba(15,23,42,.12))}
+.authLogo{display:block;height:44px;margin:0 auto 14px}
+.authCard h2{margin:0 0 4px;text-align:center}
+.authCard .fld{margin-bottom:12px}
+.authCard input{width:100%}
+.authCard .btn{width:100%;margin-top:4px}
+@media (max-width:900px){.authCard{padding:22px 18px}}
 .trashrow{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line2)}
 .trashrow:last-child{border-bottom:0}
 .copybox .line{display:flex;gap:10px}
@@ -561,7 +570,19 @@ button.arow:hover{background:var(--fill)}
   </nav>
   <div class="todaycnt" id="todayCnt" title="Рейсы, вышедшие из черновика сегодня"></div>
   <button class="btn primary" id="newTrip">+ Новый рейс</button>
+  <button class="ib bd" id="logoutBtn" title="Выйти из аккаунта" aria-label="Выйти из аккаунта"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button>
 </header>
+
+<!-- Экран входа (SaaS ЭТАП 1) -->
+<div id="authOv" hidden>
+  <div class="authCard">
+    <img src="/logo.png" alt="RUTEMO" class="authLogo">
+    <h2 id="authTitle">Вход в RUTEMO</h2>
+    <p class="note" id="authNote" style="margin:0 0 14px"></p>
+    <form id="authForm" autocomplete="on"></form>
+    <div class="err" id="authErr" hidden></div>
+  </div>
+</div>
 
 <section class="view" id="v-dash" hidden></section>
 <section class="view disp" id="v-disp">
@@ -673,7 +694,7 @@ function api(method, payload, rid) {
   return fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ method: method, payload: payload || {}, requestId: rid || null }) })
     .then(r => r.json())
-    .then(r => { pend(-1); return r || { ok: false, error: 'Пустой ответ сервера' }; })
+    .then(r => { pend(-1); const res = r || { ok: false, error: 'Пустой ответ сервера' }; if (!res.ok && res.code === 'auth') showAuth(); return res; })
     .catch(e => { pend(-1); return { ok: false, error: (e && e.message) || String(e) }; });
 }
 /** Запись: один запрос; сервер возвращает только изменившуюся часть данных (delta). tokKey — защита от дублей. */
@@ -2515,10 +2536,47 @@ function journalModal() {
   load();
 }
 
+/* ============ Вход (SaaS ЭТАП 1) ============ */
+let authShown = false;
+function authErr(msg) { const e = $('#authErr'); if (e) { e.hidden = !msg; e.textContent = msg || ''; } }
+async function showAuth() {
+  if (authShown) return; authShown = true;
+  const ov = $('#authOv'); ov.hidden = false;
+  const st = await api('authStatus');
+  const setup = st.ok && st.data && !st.data.hasUsers;
+  $('#authTitle').textContent = setup ? 'Первый запуск RUTEMO' : 'Вход в RUTEMO';
+  $('#authNote').textContent = setup
+    ? 'Создайте аккаунт владельца — он получит полный доступ к компании.'
+    : 'Введите email и пароль, чтобы продолжить.';
+  const f = $('#authForm');
+  f.innerHTML = (setup ? '<label class="fld"><span>ФИО владельца</span><input id="au_fio" type="text" autocomplete="name" required></label>' : '')
+    + '<label class="fld"><span>Email</span><input id="au_email" type="email" autocomplete="username" required></label>'
+    + '<label class="fld"><span>Пароль</span><input id="au_pass" type="password" autocomplete="current-password" required></label>'
+    + (setup ? '<label class="fld"><span>Повторите пароль</span><input id="au_pass2" type="password" autocomplete="new-password" required></label>' : '')
+    + '<button class="btn primary" type="submit">' + (setup ? 'Создать аккаунт и войти' : 'Войти') + '</button>';
+  f.onsubmit = async e => {
+    e.preventDefault(); authErr('');
+    const email = $('#au_email').value.trim();
+    const pass = $('#au_pass').value;
+    const p = setup ? { email: email, password: pass, fio: $('#au_fio').value.trim() } : { email: email, password: pass };
+    if (setup && pass !== $('#au_pass2').value) { authErr('Пароли не совпадают.'); return; }
+    const r = await api(setup ? 'authSetup' : 'authLogin', p);
+    if (r.ok) { location.reload(); return; }
+    authErr(r.error || 'Не удалось войти.');
+  };
+  const first = $('#au_fio') || $('#au_email'); if (first) first.focus();
+}
+async function doLogout() {
+  await api('authLogout', {});
+  location.reload();
+}
+document.addEventListener('click', e => { if (e.target.closest('#logoutBtn')) { e.preventDefault(); doLogout(); } });
+
 /* ============ Старт ============ */
 window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
 (async function init() {
   const r = await api('bootstrap');
+  if (!r.ok && r.code === 'auth') { showAuth(); return; }
   if (!r.ok) {
     document.body.innerHTML = '<div class="fatal"><b>Не удалось загрузить RUTEMO</b>' + errHtml(r) + '<p class="note">Убедитесь, что сервер запущен (npm start в папке программы), и обновите страницу.</p></div>';
     return;

@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
+const { nowStr } = require('../src/dates');
 const { str, newId, normFio, normPlate } = require('../src/util');
 
 const dbPath = process.env.DB_PATH || './data/reispult.db';
@@ -145,7 +146,100 @@ CREATE TABLE IF NOT EXISTS ui_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   data TEXT NOT NULL DEFAULT '{}'
 );
+
+/* ============================== SaaS: многопользовательская модель ============================== */
+CREATE TABLE IF NOT EXISTS companies (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  inn TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  logo TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  pass_hash TEXT NOT NULL DEFAULT '',
+  fio TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'logist',
+  state TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT '',
+  expires_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS auth_attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  ok INTEGER NOT NULL DEFAULT 0,
+  at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_attempts_at ON auth_attempts(at);
+CREATE TABLE IF NOT EXISTS password_resets (
+  token TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT '',
+  expires_at TEXT NOT NULL DEFAULT '',
+  used INTEGER NOT NULL DEFAULT 0
+);
 `);
+
+/* ============================== SaaS-миграция: company_id во всех рабочих таблицах ============================== */
+const TENANT_TABLES = [
+  'trips', 'clients', 'logists', 'payments', 'trip_history', 'plans', 'filters', 'tasks',
+  'journal', 'drivers', 'carriers', 'vehicles', 'trailers', 'trip_combos', 'cities', 'ui_state'
+];
+
+/* Идемпотентно добавляем company_id TEXT NOT NULL DEFAULT '' (как addTripLinkColumns). */
+const ensureTenantColumns = () => {
+  for (const t of TENANT_TABLES) {
+    const cols = db.prepare('PRAGMA table_info(' + t + ')').all().map(c => c.name);
+    if (!cols.includes('company_id')) {
+      db.exec('ALTER TABLE ' + t + ' ADD COLUMN company_id TEXT NOT NULL DEFAULT \'\'');
+    }
+  }
+};
+
+/* Первичная привязка существующих данных к Компании №1 (один раз):
+   1) если companies пуста и в базе есть данные — сначала резервная копия data/backup-pre-tenant-<timestamp>.db;
+   2) создаём компанию «Моя компания»;
+   3) проставляем company_id всем строкам, у которых он пуст. */
+const migrateToTenant = () => {
+  const nCompanies = db.prepare('SELECT COUNT(*) AS n FROM companies').get().n;
+  if (nCompanies > 0) return null;
+  const hasData = db.prepare('SELECT COUNT(*) AS n FROM trips').get().n > 0
+    || db.prepare('SELECT COUNT(*) AS n FROM clients').get().n > 0
+    || db.prepare('SELECT COUNT(*) AS n FROM payments').get().n > 0;
+  let backupName = null;
+  if (hasData) {
+    const stamp = nowStr().replace(' ', '_').replace(/:/g, '');
+    backupName = 'backup-pre-tenant-' + stamp + '.db';
+    let target = path.join(path.dirname(dbPath), backupName);
+    for (let i = 1; fs.existsSync(target); i++) target = path.join(path.dirname(dbPath), 'backup-pre-tenant-' + stamp + '_' + i + '.db');
+    db.exec("VACUUM INTO '" + target.replace(/'/g, "''") + "'");
+  }
+  const cid = newId();
+  db.exec('BEGIN');
+  try {
+    db.prepare('INSERT INTO companies (id, name, created_at) VALUES (?, ?, ?)').run(cid, 'Моя компания', nowStr());
+    for (const t of TENANT_TABLES) {
+      db.prepare('UPDATE ' + t + " SET company_id = ? WHERE company_id = ''").run(cid);
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch (e2) { /* уже откатано */ }
+    throw e;
+  }
+  return { companyId: cid, backup: backupName };
+};
 
 /* ============================== Справочники водителей и транспорта (ЭТАП 2) ==============================
    Принципы (по ТЗ):
@@ -225,6 +319,14 @@ CREATE TABLE IF NOT EXISTS cities (
     if (!cols.includes(c)) db.exec(`ALTER TABLE trips ADD COLUMN ${c} TEXT NOT NULL DEFAULT '';`);
   }
 })();
+
+/* Запуск SaaS-миграции после того, как все таблицы созданы. */
+ensureTenantColumns();
+const tenantMigrated = migrateToTenant();
+if (tenantMigrated) {
+  console.log('RUTEMO: данные привязаны к Компании №1 (' + tenantMigrated.companyId + ')'
+    + (tenantMigrated.backup ? ', резервная копия: data/' + tenantMigrated.backup : ''));
+}
 
 /* ============================== kv-хелперы (аналог PropertiesService) ============================== */
 

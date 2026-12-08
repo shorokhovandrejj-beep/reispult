@@ -16,6 +16,7 @@ const dirs = require('./src/api/dirs');
 const reports = require('./src/api/reports');
 const fleet = require('./src/api/fleet');
 const cities = require('./src/api/cities');
+const auth = require('./src/api/auth');
 const { delta } = require('./src/api/read');
 const { AppError } = require('./src/apperror');
 
@@ -25,7 +26,31 @@ app.use(express.json({ limit: '2mb' }));
 /* Диспетчер API. Аналог объекта API в Code.gs: один вход, методы добавляются по шагам миграции.
    write:true  — метод изменяет данные: включается идемпотентность по requestId (аналог CacheService)
    delta(...)  — какие сущности изменились, чтобы вернуть клиенту только их (аналог applyDelta) */
+/* ============================== SaaS ЭТАП 1: замки (авторизация) ==============================
+   Публичные методы доступны без входа; все остальные требуют валидную сессию (cookie rutemo_session).
+   Компания пользователя определяется ТОЛЬКО по сессии на сервере (никогда из запроса). */
+const PUBLIC_METHODS = { authSetup: 1, authLogin: 1, authStatus: 1 };
+const COOKIE_NAME = 'rutemo_session';
+const COOKIE_MAX_AGE = 30 * 24 * 3600; // 30 дней, синхронно с SESSION_DAYS в auth.js
+
+const parseCookies = req => {
+  const out = {};
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+};
+
 const API = {
+  /* --- публичные (вход без сессии) --- */
+  authSetup:  { fn: auth.authSetup,  pub: true },
+  authLogin:  { fn: auth.authLogin,  pub: true },
+  authStatus: { fn: auth.authStatus, pub: true },
+  authLogout: { fn: auth.authLogout, write: true },
+  authMe:     { fn: auth.authMe },
+
   bootstrap:       { fn: read.bootstrap },
   getTrip:         { fn: read.getTrip },
   transitionCheck: { fn: trips.transitionCheck },
@@ -92,18 +117,32 @@ app.post('/api', (req, res) => {
   const def = API[method];
   if (!def) return res.json(fail('Неизвестный метод: ' + method));
   try {
+    /* --- замок: сессия из cookie --- */
+    const token = parseCookies(req)[COOKIE_NAME] || '';
+    const sess = token ? auth.verifySession(token) : null;
+    if (!def.pub && !sess) throw new AppError('Требуется вход.', null, 'auth');
+    const p = Object.assign({}, payload || {});
+    if (sess) { p._token = token; p._ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(); }
+    if (def.fn === auth.authLogin) p._ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
     let data;
     if (def.write) {
       const key = requestId ? method + ':' + requestId : null;
       if (key && reqCache.has(key)) {
         data = reqCache.get(key).data;
       } else {
-        data = def.fn(payload || {}) || null;
+        data = def.fn(p) || null;
         if (key) reqCache.set(key, { at: Date.now(), data });
         if (data && def.delta) data = Object.assign({}, data, { delta: delta(def.delta(payload || {}, data)) });
       }
     } else {
-      data = def.fn(payload || {}) || null;
+      data = def.fn(p) || null;
+    }
+    /* выдача cookie при входе / создании аккаунта; сброс при выходе */
+    if (data && data.token) {
+      res.setHeader('Set-Cookie', COOKIE_NAME + '=' + data.token + '; HttpOnly; Path=/; SameSite=Lax; Max-Age=' + COOKIE_MAX_AGE);
+      delete data.token;
+    } else if (method === 'authLogout') {
+      res.setHeader('Set-Cookie', COOKIE_NAME + '=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0');
     }
     res.json(ok(data));
   } catch (e) {
