@@ -234,4 +234,4 @@ function authMe(p) {
   return s ? { user: publicUser(s.user), company: publicCompany(s.company) } : null;
 }
 
-module.exports = { hashPassword, verifyPassword, verifySession, authSetup, authLogin, authLogout, authStatus, authMe, authRegister, authForgot, authReset, innValid, publicUser, publicCompany };
+module.exports = { hashPassword, verifyPassword, verifySession, authSetup, authLogin, authLogout, authStatus, authMe, authRegister, authForgot, authReset, innValid, publicUser, publicCompany, finishLogin };

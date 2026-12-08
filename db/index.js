@@ -192,6 +192,17 @@ CREATE TABLE IF NOT EXISTS password_resets (
   expires_at TEXT NOT NULL DEFAULT '',
   used INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS staff_invites (
+  token TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL,
+  email TEXT NOT NULL COLLATE NOCASE,
+  fio TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'logist',
+  created_at TEXT NOT NULL DEFAULT '',
+  expires_at TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'active'
+);
+CREATE INDEX IF NOT EXISTS idx_invites_company ON staff_invites(company_id);
 CREATE TABLE IF NOT EXISTS role_permissions (
   company_id TEXT NOT NULL,
   role TEXT NOT NULL,

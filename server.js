@@ -19,6 +19,7 @@ const cities = require('./src/api/cities');
 const auth = require('./src/api/auth');
 const roles = require('./src/api/roles');
 const cabinet = require('./src/api/cabinet'); /* SaaS этап 5 */
+const staff = require('./src/api/staff');     /* SaaS этап 6 */
 const { delta } = require('./src/api/read');
 const { AppError } = require('./src/apperror');
 const journal = require('./src/journal');
@@ -44,7 +45,11 @@ const METHOD_PERM = {
   reminder: 'finance_view', unpaidDigest: 'finance_view', summaryPreview: 'finance_view', sendSummaryNow: 'settings_manage',
   journal: 'journal_view',
   saveCompany: 'settings_manage', /* SaaS этап 5: карточку компании правит владелец/админ (companyInfo и changePassword — только вход) */
-  rolesList: ['roles_manage', 'staff_manage'], saveRole: 'roles_manage', deleteRole: 'roles_manage'
+  rolesList: ['roles_manage', 'staff_manage'], saveRole: 'roles_manage', deleteRole: 'roles_manage',
+  /* SaaS этап 6: сотрудники (просмотр/приглашение/управление — право staff_manage) */
+  staffList: 'staff_manage', staffInvite: 'staff_manage', staffUpdate: 'staff_manage',
+  staffBlock: 'staff_manage', staffUnblock: 'staff_manage', staffDelete: 'staff_manage',
+  staffCancelInvite: 'staff_manage', staffResendInvite: 'staff_manage'
 };
 
 const app = express();
@@ -56,7 +61,7 @@ app.use(express.json({ limit: '2mb' }));
 /* ============================== SaaS ЭТАП 1: замки (авторизация) ==============================
    Публичные методы доступны без входа; все остальные требуют валидную сессию (cookie rutemo_session).
    Компания пользователя определяется ТОЛЬКО по сессии на сервере (никогда из запроса). */
-const PUBLIC_METHODS = { authSetup: 1, authLogin: 1, authStatus: 1, authRegister: 1, authForgot: 1, authReset: 1 }; /* SaaS этап 4 */
+const PUBLIC_METHODS = { authSetup: 1, authLogin: 1, authStatus: 1, authRegister: 1, authForgot: 1, authReset: 1, /* SaaS этап 6 */ staffInviteInfo: 1, staffAcceptInvite: 1, staffDeclineInvite: 1 };
 const COOKIE_NAME = 'rutemo_session';
 const COOKIE_MAX_AGE = 30 * 24 * 3600; // 30 дней, синхронно с SESSION_DAYS в auth.js
 
@@ -126,6 +131,19 @@ const API = {
   rolesList:  { fn: roles.rolesList },
   saveRole:   { fn: roles.saveRole,   write: true },
   deleteRole: { fn: roles.deleteRole, write: true },
+
+  /* --- SaaS этап 6: сотрудники и приглашения --- */
+  staffList:          { fn: staff.staffList },
+  staffInvite:        { fn: staff.staffInvite,         write: true },
+  staffInviteInfo:    { fn: staff.staffInviteInfo,     pub: true },
+  staffAcceptInvite:  { fn: staff.staffAcceptInvite,   pub: true, write: true },
+  staffDeclineInvite: { fn: staff.staffDeclineInvite,  pub: true, write: true },
+  staffCancelInvite:  { fn: staff.staffCancelInvite,   write: true },
+  staffResendInvite:  { fn: staff.staffResendInvite,   write: true },
+  staffUpdate:        { fn: staff.staffUpdate,         write: true },
+  staffBlock:         { fn: staff.staffBlock,          write: true },
+  staffUnblock:       { fn: staff.staffUnblock,        write: true },
+  staffDelete:        { fn: staff.staffDelete,         write: true },
 
   dashboard:      { fn: reports.dashboard },
   analytics:      { fn: reports.analytics },

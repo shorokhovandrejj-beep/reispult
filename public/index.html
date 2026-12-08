@@ -2472,7 +2472,7 @@ function holChips(list, kind) {
 function renderSet() {
   if (!S.setDraft) { const s = S.d.settings; S.setDraft = Object.assign({}, s, { holidays: { off: s.holidays.off.slice(), on: s.holidays.on.slice() } }); }
   const s = S.setDraft, y = new Date().getFullYear();
-  const sm = can('settings_manage'), rm = can('roles_manage'); /* SaaS этап 3 */
+  const sm = can('settings_manage'), rm = can('roles_manage'), sf = can('staff_manage'); /* SaaS этапы 3 и 6 */
   if (!sm && !rm) {
     /* SaaS этап 5: без прав на настройки пользователь всё равно видит личный кабинет и может сменить пароль */
     $('#v-set').innerHTML = '<div class="wrap" style="max-width:760px"><div class="pghead"><h1>Настройки</h1></div><div class="sset"><div id="cabBox"><div class="panel"><div class="note">Загрузка…</div></div></div></div></div>';
@@ -2501,9 +2501,11 @@ function renderSet() {
     '<div class="panel"><div class="kv"><span>Часовой пояс</span><b>' + esc(s.timezone) + '</b></div><div class="note" style="margin-top:8px">Автозапуск: <span id="autoInfo">проверяем…</span></div></div>' +
     '<div><button class="btn primary" id="sSave">Сохранить настройки</button></div>' +
     (rm ? '<div class="panel"><h3>Роли и права доступа</h3><p class="note" style="margin:0 0 12px">Права проверяются на сервере при каждом действии — скрытые кнопки лишь удобство. Роль «Владелец компании» всегда имеет полный доступ и не изменяется.</p><div id="rolesBox"><div class="note">Загрузка…</div></div><div style="margin-top:12px"><button class="btn" id="rAdd">+ Добавить роль</button></div></div>' : '') +
+    (sf ? '<div class="panel"><h3>Сотрудники</h3><p class="note" style="margin:0 0 12px">Приглашайте сотрудников по ссылке — её нужно передать вручную (в мессенджере или СМС). Ссылка действует 7 дней и работает один раз; сотрудник сам придумает пароль.</p><div id="staffBox"><div class="note">Загрузка…</div></div><div style="margin-top:12px"><button class="btn" id="stInv">+ Пригласить сотрудника</button></div></div>' : '') +
     '</div></div>';
   me($('#v-set'));
   if (rm) loadRoles();
+  if (sf) loadStaff(); /* SaaS этап 6 */
   loadCabinet(); /* SaaS этап 5 */
   api('settingsInfo', {}).then(r => {
     if (!r.ok || !$('#sumInfo')) return;
@@ -2564,6 +2566,72 @@ async function loadCabinet() {
   };
 }
 
+/* SaaS этап 6: сотрудники и приглашения */
+async function loadStaff() {
+  const box = $('#staffBox'); if (!box) return;
+  const r = await api('staffList', {});
+  if (!r.ok) { box.innerHTML = '<div class="note">' + esc(r.error || 'Не удалось загрузить список.') + '</div>'; return; }
+  S.staffData = r.data;
+  const row = (t, sub, btns) => '<div class="rrow"><div><b>' + t + '</b><div class="note">' + sub + '</div></div>' +
+    '<span style="display:flex;gap:6px;flex-wrap:wrap">' + btns + '</span></div>';
+  box.innerHTML = r.data.users.map(u => row(
+    esc(u.fio || u.email) + (u.is_self ? ' <span class="note">· вы</span>' : ''),
+    esc(u.email) + ' · ' + esc(u.role_label) + ' · ' + (u.state === 'active' ? 'активен' : 'заблокирован'),
+    u.role === 'owner' ? '' :
+      '<button class="btn sm" data-stEdit="' + u.id + '">Изменить</button>' +
+      (u.state === 'blocked'
+        ? '<button class="btn sm" data-stUnblock="' + u.id + '">Разблокировать</button>'
+        : '<button class="btn sm" data-stBlock="' + u.id + '">Блокировать</button>') +
+      '<button class="btn sm danger" data-stDel="' + u.id + '">Удалить</button>')) .join('')
+    + (r.data.invites.length
+      ? '<div class="note" style="margin:14px 0 6px">Приглашения, которые ещё не приняты:</div>' + r.data.invites.map(i => row(
+        esc(i.fio),
+        esc(i.email) + ' · ' + esc(i.role_label) + ' · действует до ' + fmtDate(i.expires_at),
+        '<button class="btn sm" data-stCopy="' + i.token + '">Скопировать ссылку</button>' +
+        '<button class="btn sm" data-stRe="' + i.token + '">Обновить ссылку</button>' +
+        '<button class="btn sm danger" data-stCx="' + i.token + '">Отменить</button>')).join('')
+      : '');
+}
+/* Окно с готовой ссылкой-приглашением (вариант А — передача вручную, без почты) */
+function inviteLinkModal(rtoken, email) {
+  const link = location.origin + location.pathname + '?invite=' + rtoken;
+  const el = modal({ title: 'Ссылка-приглашение готова', body:
+    '<p class="note" style="margin:0 0 10px">Передайте эту ссылку сотруднику <b>' + esc(email || '') + '</b> — в мессенджере или СМС. Ссылка действует 7 дней и работает один раз; открыть её нужно с устройства сотрудника.</p>' +
+    '<div class="copybox"><div class="line"><label class="fld" style="flex:1"><span>Ссылка-приглашение</span><input readonly value="' + link + '"></label>' +
+    '<button type="button" class="btn primary" id="invCopy">Копировать</button></div></div>',
+    actions: [{ label: 'Готово', cls: 'primary', close: true }] });
+  const cb = $('#invCopy', el); if (cb) cb.onclick = () => copyWithToast(link, 'Ссылка скопирована');
+}
+function inviteModal() {
+  const roles = (S.staffData && S.staffData.roles) || [];
+  modal({ title: 'Пригласить сотрудника', body:
+    '<label class="fld"><span>Email сотрудника</span><input id="inEmail" type="email" placeholder="ivan@company.ru"></label>' +
+    '<label class="fld" style="margin-top:4px"><span>ФИО</span><input id="inFio" placeholder="Иванов Иван"></label>' +
+    '<label class="fld" style="margin-top:4px"><span>Роль</span><select id="inRole">' + roles.map(r => '<option value="' + esc(r.key) + '">' + esc(r.name) + '</option>').join('') + '</select></label>' +
+    '<p class="note" style="margin:10px 0 0">Роль определяет, какие разделы увидит сотрудник. Изменить её можно потом здесь же, кнопкой «Изменить».</p>',
+    actions: [{ label: 'Отмена', close: true }, { label: 'Пригласить', cls: 'primary', fn: async elm => {
+      const r = await api('staffInvite', { email: $('#inEmail', elm).value.trim(), fio: $('#inFio', elm).value.trim(), role: $('#inRole', elm).value });
+      if (!r.ok) { toast(r.error, 'err2'); return; }
+      closeModal();
+      inviteLinkModal(r.data.rtoken, r.data.email);
+      loadStaff();
+    } }] });
+}
+function staffEditModal(id) {
+  const u = ((S.staffData && S.staffData.users) || []).filter(x => x.id === id)[0];
+  if (!u) return;
+  const roles = (S.staffData && S.staffData.roles) || [];
+  modal({ title: 'Сотрудник: ' + (u.fio || u.email), body:
+    '<div class="kv"><span>Email</span><b>' + esc(u.email) + '</b></div>' +
+    '<label class="fld" style="margin-top:8px"><span>ФИО</span><input id="euFio" value="' + esc(u.fio || '') + '"></label>' +
+    '<label class="fld" style="margin-top:4px"><span>Роль</span><select id="euRole">' + roles.map(r => '<option value="' + esc(r.key) + '"' + (r.key === u.role ? ' selected' : '') + '>' + esc(r.name) + '</option>').join('') + '</select></label>',
+    actions: [{ label: 'Отмена', close: true }, { label: 'Сохранить', cls: 'primary', fn: async elm => {
+      const r = await api('staffUpdate', { id: id, fio: $('#euFio', elm).value.trim(), role: $('#euRole', elm).value });
+      if (!r.ok) { toast(r.error, 'err2'); return; }
+      closeModal(); toast('Данные сотрудника сохранены', 'ok'); loadStaff();
+    } }] });
+}
+
 /* SaaS этап 3: управление ролями и правами */
 function findRole(k) { return S.rolesData ? S.rolesData.roles.find(x => x.key === k) : null; }
 async function loadRoles() {
@@ -2602,6 +2670,21 @@ function roleModal(ro) {
 $('#v-set').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const D = S.setDraft;
+  /* --- SaaS этап 6: сотрудники --- */
+  const stE = e.target.closest('[data-stEdit]'); if (stE) { staffEditModal(stE.dataset.stEdit); return; }
+  const stB = e.target.closest('[data-stBlock]');
+  if (stB) { if (await ask('Заблокировать сотрудника? Он сразу потеряет доступ, его сеансы закроются.', 'Заблокировать', true)) { const r = await api('staffBlock', { id: stB.dataset.stBlock }); if (!r.ok) toast(r.error, 'err2'); else { toast('Сотрудник заблокирован', 'ok'); loadStaff(); } } return; }
+  const stU = e.target.closest('[data-stUnblock]');
+  if (stU) { const r = await api('staffUnblock', { id: stU.dataset.stUnblock }); if (!r.ok) toast(r.error, 'err2'); else { toast('Доступ восстановлен', 'ok'); loadStaff(); } return; }
+  const stD = e.target.closest('[data-stDel]');
+  if (stD) { if (await ask('Удалить сотрудника из компании? История его действий в журнале сохранится.', 'Удалить', true)) { const r = await api('staffDelete', { id: stD.dataset.stDel }); if (!r.ok) toast(r.error, 'err2'); else { toast('Сотрудник удалён', 'ok'); loadStaff(); } } return; }
+  const stC = e.target.closest('[data-stCopy]');
+  if (stC) { copyWithToast(location.origin + location.pathname + '?invite=' + stC.dataset.stCopy, 'Ссылка скопирована'); return; }
+  const stR = e.target.closest('[data-stRe]');
+  if (stR) { const r = await api('staffResendInvite', { rtoken: stR.dataset.stRe }); if (!r.ok) { toast(r.error, 'err2'); return; } toast('Ссылка обновлена — срок снова 7 дней', 'ok'); inviteLinkModal(r.data.rtoken, ''); loadStaff(); return; }
+  const stX = e.target.closest('[data-stCx]');
+  if (stX) { if (await ask('Отменить приглашение? Ссылка перестанет работать.', 'Отменить приглашение', true)) { const r = await api('staffCancelInvite', { rtoken: stX.dataset.stCx }); if (!r.ok) toast(r.error, 'err2'); else { toast('Приглашение отменено', 'ok'); loadStaff(); } } return; }
+  if (b.id === 'stInv') { inviteModal(); return; }
   const rEd = e.target.closest('[data-rEdit]');
   if (rEd) { const ro = findRole(rEd.dataset.rEdit); if (ro) roleModal(ro); return; }
   const rDl = e.target.closest('[data-rDel]');
@@ -2678,6 +2761,7 @@ function applyPerms() {
 /* ============ Вход, регистрация компании, восстановление пароля (SaaS ЭТАПЫ 1 и 4) ============ */
 let authShown = false;
 let AUTH_RESET_TOKEN = '';
+let AUTH_INVITE_TOKEN = ''; /* SaaS этап 6: токен приглашения сотрудника из ?invite=TOKEN */
 function authErr(msg) { const e = $('#authErr'); if (e) { e.hidden = !msg; e.textContent = msg || ''; } }
 const fldHtml = (id, label, type, ac) => '<label class="fld"><span>' + label + '</span><input id="' + id + '" type="' + type + '"' + (ac ? ' autocomplete="' + ac + '"' : '') + ' required></label>';
 
@@ -2720,6 +2804,15 @@ function renderAuth(mode) {
       + '<div id="fgRes"></div>'
       + '<div class="authLinks"><button type="button" class="authLnk" data-am="login">← Вернуться ко входу</button></div>';
     btn = 'Получить ссылку для сброса';
+  } else if (mode === 'invite') {
+    title.textContent = 'Приглашение в RUTEMO';
+    note.textContent = 'Загрузка приглашения…';
+    html = '<div id="invInfo"></div>'
+      + fldHtml('au_pass', 'Придумайте пароль', 'password', 'new-password')
+      + fldHtml('au_pass2', 'Повторите пароль', 'password', 'new-password')
+      + '<div class="authLinks"><button type="button" class="authLnk" id="invDecl">Отклонить приглашение</button>'
+      + '<button type="button" class="authLnk" data-am="login">← К экрану входа</button></div>';
+    btn = 'Принять приглашение и войти';
   } else if (mode === 'reset') {
     title.textContent = 'Новый пароль';
     note.textContent = 'Придумайте новый пароль для входа в RUTEMO.';
@@ -2754,6 +2847,11 @@ function renderAuth(mode) {
         + '<div class="copybox"><div class="line"><label class="fld" style="flex:1"><span>Ссылка для сброса пароля</span><input id="fgLink" readonly value="' + link + '"></label>'
         + '<button type="button" class="btn" id="fgCopy">Копировать</button><a class="btn primary" href="' + link + '">Открыть</a></div></div></div>';
       const cb = $('#fgCopy'); if (cb) cb.onclick = () => copyWithToast(link, 'Ссылка скопирована');
+    } else if (mode === 'invite') {
+      if (passOf() !== $('#au_pass2').value) { authErr('Пароли не совпадают.'); return; }
+      const r = await api('staffAcceptInvite', { rtoken: AUTH_INVITE_TOKEN, password: passOf(), password2: $('#au_pass2').value });
+      if (r.ok) { location.reload(); return; }
+      authErr(r.error || 'Не удалось принять приглашение.');
     } else if (mode === 'reset') {
       if (passOf() !== $('#au_pass2').value) { authErr('Пароли не совпадают.'); return; }
       const r = await api('authReset', { token: AUTH_RESET_TOKEN, password: passOf(), password2: $('#au_pass2').value });
@@ -2764,6 +2862,24 @@ function renderAuth(mode) {
     }
   };
   const first = f.querySelector('input'); if (first) first.focus();
+  /* SaaS этап 6: экран приглашения — показываем, кто и на какую роль приглашает */
+  if (mode === 'invite') {
+    api('staffInviteInfo', { rtoken: AUTH_INVITE_TOKEN }).then(r => {
+      const box = $('#invInfo');
+      if (!box) return;
+      if (!r.ok) {
+        box.innerHTML = '<div class="fgbox"><b>Приглашение недействительно</b><p class="note" style="margin:6px 0 0">' + esc(r.error || 'Ссылка устарела или уже использована.') + '</p></div>';
+        const sub = f.querySelector('button[type=submit]');
+        if (sub) sub.hidden = true;
+        return;
+      }
+      const i = r.data;
+      box.innerHTML = '<div class="fgbox"><b>Вас приглашает компания «' + esc(i.company_name) + '»</b>' +
+        '<p class="note" style="margin:6px 0 0">Email: <b>' + esc(i.email) + '</b> · ФИО: <b>' + esc(i.fio) + '</b> · Роль: <b>' + esc(i.role_label) + '</b></p></div>';
+    });
+    const dec = $('#invDecl');
+    if (dec) dec.onclick = async () => { await api('staffDeclineInvite', { rtoken: AUTH_INVITE_TOKEN }); renderAuth('login'); };
+  }
 }
 
 async function showAuth() {
@@ -2774,7 +2890,7 @@ async function showAuth() {
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('.authLnk');
-  if (b) { e.preventDefault(); authErr(''); renderAuth(b.dataset.am); }
+  if (b && b.dataset.am) { e.preventDefault(); authErr(''); renderAuth(b.dataset.am); }
 });
 async function doLogout() {
   await api('authLogout', {});
@@ -2785,6 +2901,9 @@ document.addEventListener('click', e => { if (e.target.closest('#logoutBtn')) { 
 /* ============ Старт ============ */
 window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
 (async function init() {
+  /* SaaS этап 6: ссылка-приглашение сотрудника (?invite=TOKEN) — экран принятия до входа */
+  const iq = new URLSearchParams(location.search).get('invite');
+  if (iq) { AUTH_INVITE_TOKEN = iq; renderAuth('invite'); return; }
   /* SaaS этап 4: ссылка восстановления пароля (?reset=TOKEN) — показываем экран нового пароля до входа */
   const rq = new URLSearchParams(location.search).get('reset');
   if (rq) { AUTH_RESET_TOKEN = rq; renderAuth('reset'); return; }
