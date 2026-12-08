@@ -14,6 +14,7 @@ const { citiesList } = require('./cities');
 const { todayStr } = require('../dates');
 const { AppError } = require('../apperror');
 const { cidOf } = require('../tenant');
+const { rolePerms } = require('../permissions');
 
 /* Собирает только изменившиеся данные для клиента (см. applyDelta в Index.html). */
 function delta(sp, cid) {
@@ -74,7 +75,8 @@ function bootstrap(p) {
     payments: ctx.payments.map(payDto),
     history: db.prepare('SELECT * FROM trip_history WHERE company_id = ?').all(cid).filter(h => ctx.live[h.trip_id]).map(histDto),
     tasks: tasksList(ctx), trans, reqMap,
-    settings: getSettings(cid), lastUi
+    settings: getSettings(cid), lastUi,
+    perms: rolePerms(cid, p._role)
   };
 }
 

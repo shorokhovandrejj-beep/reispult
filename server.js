@@ -17,9 +17,33 @@ const reports = require('./src/api/reports');
 const fleet = require('./src/api/fleet');
 const cities = require('./src/api/cities');
 const auth = require('./src/api/auth');
+const roles = require('./src/api/roles');
 const { delta } = require('./src/api/read');
 const { AppError } = require('./src/apperror');
 const journal = require('./src/journal');
+const { hasPermAny } = require('./src/permissions');
+
+/* ============================== SaaS ЭТАП 3: СТОРОЖ ПРАВ ==============================
+   Метод API -> требуемое право (строка) или массив «хотя бы одно». Проверяется по сессии.
+   Роль owner всегда проходит; остальные — по матрице роли компании (src/permissions.js).
+   Метода нет в списке — требуется только вход (как раньше). */
+const METHOD_PERM = {
+  bootstrap: 'trips_view', getTrip: 'trips_view', transitionCheck: 'trips_view', tripLog: 'trips_view',
+  citiesList: 'trips_view', driverCombos: 'trips_view',
+  createTrip: 'trips_create', updateTrip: 'trips_edit', changeStatus: 'trips_edit',
+  deleteTrip: 'trips_delete', restoreTrip: 'trips_delete', purgeTrip: 'trips_delete', emptyTrash: 'trips_delete',
+  saveClient: 'clients_manage',
+  saveLogist: 'dirs_manage', saveFilter: 'dirs_manage', deleteFilter: 'dirs_manage',
+  saveDriver: 'dirs_manage', saveCarrier: 'dirs_manage', saveVehicle: 'dirs_manage', saveTrailer: 'dirs_manage',
+  saveTask: 'tasks_manage', toggleTask: 'tasks_manage', deleteTask: 'tasks_manage',
+  savePlan: 'settings_manage', savePlans: 'settings_manage',
+  saveSettings: 'settings_manage', settingsInfo: 'settings_manage', backupNow: 'settings_manage',
+  addPayment: 'payments_add', updatePayment: 'payments_edit', deletePayment: 'payments_edit',
+  dashboard: 'finance_view', analytics: 'finance_view', finance: 'finance_view',
+  reminder: 'finance_view', unpaidDigest: 'finance_view', summaryPreview: 'finance_view', sendSummaryNow: 'settings_manage',
+  journal: 'journal_view',
+  rolesList: ['roles_manage', 'staff_manage'], saveRole: 'roles_manage', deleteRole: 'roles_manage'
+};
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
@@ -89,6 +113,10 @@ const API = {
   driverCombos: { fn: fleet.driverCombos },
   citiesList:   { fn: cities.citiesList },
 
+  rolesList:  { fn: roles.rolesList },
+  saveRole:   { fn: roles.saveRole,   write: true },
+  deleteRole: { fn: roles.deleteRole, write: true },
+
   dashboard:      { fn: reports.dashboard },
   analytics:      { fn: reports.analytics },
   finance:        { fn: reports.finance },
@@ -127,6 +155,9 @@ app.post('/api', (req, res) => {
     const p = Object.assign({}, payload || {});
     Object.keys(p).forEach(k => { if (k.charAt(0) === '_') delete p[k]; });
     if (sess) {
+      /* --- замок 3 (SaaS этап 3): сторож прав — право метода проверяется по роли из сессии --- */
+      const need = METHOD_PERM[method];
+      if (need && !hasPermAny(sess.user, need)) throw new AppError('Недостаточно прав для этого действия.', null, 'forbidden');
       p._token = token;
       p._ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
       p._companyId = sess.user.company_id;

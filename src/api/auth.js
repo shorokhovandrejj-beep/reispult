@@ -59,7 +59,8 @@ function verifySession(token) {
   return { user: u, company: c || null };
 }
 
-const publicUser = u => ({ id: u.id, email: u.email, fio: u.fio, role: u.role, company_id: u.company_id });
+const publicUser = u => ({ id: u.id, email: u.email, fio: u.fio, role: u.role, company_id: u.company_id,
+  perms: u.role === 'owner' ? null : require('../permissions').rolePerms(u.company_id, u.role) });
 const publicCompany = c => c ? { id: c.id, name: c.name, inn: c.inn, phone: c.phone, email: c.email, address: c.address, logo: c.logo } : null;
 
 /* ============================== Первый запуск: владелец Компании №1 ============================== */
@@ -133,7 +134,9 @@ function authStatus() {
 }
 
 function authMe(p) {
-  return verifySession(str(p._token));
+  const s = verifySession(str(p._token));
+  /* Наружу отдаём только публичные поля пользователя (без хеша пароля) + права роли */
+  return s ? { user: publicUser(s.user), company: publicCompany(s.company) } : null;
 }
 
 module.exports = { hashPassword, verifyPassword, verifySession, authSetup, authLogin, authLogout, authStatus, authMe, publicUser, publicCompany };

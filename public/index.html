@@ -124,6 +124,8 @@ body.card-hidden #card{display:none}
 h2.sh{margin:6px 0 -4px;font-size:11.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .panel,.tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
 .panel{padding:14px 16px}
+.rrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.rrow:last-child{border-bottom:none}
 .panel>h3,.hh{margin:0;font-size:14px;font-weight:600}
 .panel>h3{margin-bottom:10px}
 .hh{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2);flex-wrap:wrap}
@@ -660,8 +662,11 @@ const mq = window.matchMedia('(max-width:900px)');
 const isMob = () => mq.matches;
 const S = { d: null, tmap: {}, view: 'disp', f: defF(), sort: { key: 'number', dir: 'desc' }, sel: null, newMode: false, prefill: null,
   card: null, dirty: false, formRev: 0, tab: 'data', tok: {}, busy: false, pending: 0, refTab: 'clients', tileIds: {}, anYm: null, anPeriod: 'month',
-  tf: 'open', tq: '', finIds: {}, limit: 150, stamp: '', cache: {}, logCache: {}, cal: { mode: 'month', anchor: todayMsk() }, setDraft: null, edit: false, fHide: false, tcDraw: null };
+  tf: 'open', tq: '', finIds: {}, limit: 150, stamp: '', cache: {}, logCache: {}, cal: { mode: 'month', anchor: todayMsk() }, setDraft: null, edit: false, fHide: false, tcDraw: null,
+  perms: [], rolesData: null }; /* SaaS этап 3: права текущего пользователя (из сессии) */
 const PAGE = 150;
+/* SaaS этап 3: есть ли у текущего пользователя право (проверка сервером всё равно выполняется всегда). */
+const can = p => S.perms.indexOf(p) >= 0;
 /** Строка для поиска: все поля рейса (в т.ч. ФИО водителя, тягач, прицеп, даты в двух видах, суммы). */
 function tripBlob(t) {
   if (t._b) return t._b;
@@ -962,8 +967,10 @@ function go(v) {
   if (v === 'set') { S.setDraft = null; renderSet(); } // при входе всегда показываем сохранённые настройки
 }
 function moreSheet() {
-  const items = [['docs', 'Документооборот'], ['pay', 'Контроль оплаты'], ['cal', 'Календарь погрузок'], ['fin', 'Фин. контроль'], ['an', 'Аналитика'], ['dir', 'Справочник'], ['set', 'Настройки']];
-  const el = modal({ title: 'Разделы', body: items.map(i => '<button class="sheetbtn" data-go="' + i[0] + '">' + i[1] + '</button>').join(''), actions: [{ label: 'Закрыть', close: true }] });
+  /* SaaS этап 3: разделы скрываются, если у роли нет соответствующего права */
+  const all = [['docs', 'Документооборот', 'trips_view'], ['pay', 'Контроль оплаты', 'finance_view'], ['cal', 'Календарь погрузок', 'trips_view'], ['fin', 'Фин. контроль', 'finance_view'], ['an', 'Аналитика', 'finance_view'], ['dir', 'Справочник', 'trips_view'], ['set', 'Настройки', null]];
+  const items = all.filter(i => !i[2] || can(i[2]));
+  const el = modal({ title: 'Разделы', body: items.map(i => '<button class="sheetbtn" data-go="' + i[0] + '">' + i[1] + '</button>').join('') + (items.length ? '' : '<div class="note">Доступных разделов нет.</div>'), actions: [{ label: 'Закрыть', close: true }] });
   el.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { closeModal(); go(b.dataset.go); } });
 }
 $('#bnav').addEventListener('click', e => {
@@ -1236,6 +1243,7 @@ async function refreshAll() {
   const r = await api('bootstrap');
   if (!r.ok) { toast(r.error, 'err2'); return false; }
   S.d = r.data; reindex(); S.stamp = hhmm(); S.logCache = {}; S.cache = {};
+  S.perms = Array.isArray(r.data.perms) ? r.data.perms : []; applyPerms(); /* SaaS этап 3 */
   fillFilterBar(); renderTable(); renderCounter(); renderBadge();
   if (S.view === 'docs') renderDocs();
   if (S.view === 'pay') renderPay();
@@ -1426,11 +1434,11 @@ function openTasks(filter) { S.tf = filter; S.tq = ''; go('tasks'); }
 
 /* Блок задач в карточке рейса: обновляется отдельно, чтобы не сбрасывать несохранённые правки формы */
 function cardTasksHtml(tripId) {
-  const today = todayMsk(), list = sortTasks(S.d.tasks.filter(t => t.trip_id === tripId));
-  return '<div class="shd"><h4>Задачи' + (list.length ? ' · ' + list.filter(t => t.status !== 'done').length + ' из ' + list.length : '') + '</h4><button class="btn sm" id="addTask">+ Задача</button></div>' +
-    (list.length ? list.map(t => '<div class="trow mini' + (t.status === 'done' ? ' done' : '') + '"><button class="chk' + (t.status === 'done' ? ' on' : '') + '" data-tg="' + t.id + '" aria-label="Отметить выполненной">' + ico('check', 13) + '</button>' +
+  const today = todayMsk(), list = sortTasks(S.d.tasks.filter(t => t.trip_id === tripId)), canT = can('tasks_manage'); /* SaaS этап 3 */
+  return '<div class="shd"><h4>Задачи' + (list.length ? ' · ' + list.filter(t => t.status !== 'done').length + ' из ' + list.length : '') + '</h4>' + (canT ? '<button class="btn sm" id="addTask">+ Задача</button>' : '') + '</div>' +
+    (list.length ? list.map(t => '<div class="trow mini' + (t.status === 'done' ? ' done' : '') + '">' + (canT ? '<button class="chk' + (t.status === 'done' ? ' on' : '') + '" data-tg="' + t.id + '" aria-label="Отметить выполненной">' + ico('check', 13) + '</button>' : '') +
       '<div><div class="ttl">' + esc(t.title) + '</div>' + (t.note ? '<div class="tnote">' + esc(t.note) + '</div>' : '') + '<div style="margin-top:6px">' + dueChip(t, today) + '</div></div>' +
-      '<span class="tact"><button class="ib" data-te="' + t.id + '" title="Изменить">' + ico('edit', 15) + '</button><button class="ib del" data-td="' + t.id + '" title="Удалить">' + ico('trash', 15) + '</button></span></div>').join('')
+      (canT ? '<span class="tact"><button class="ib" data-te="' + t.id + '" title="Изменить">' + ico('edit', 15) + '</button><button class="ib del" data-td="' + t.id + '" title="Удалить">' + ico('trash', 15) + '</button></span>' : '') + '</div>').join('')
       : '<div class="note">По этому рейсу задач нет.</div>');
 }
 function renderCardTasks() {
@@ -1531,11 +1539,11 @@ function renderCard() {
     h += '<div class="pane' + (tab === 'money' ? ' on' : '') + '" data-pane="money"><div class="sec"><h4>Платежи</h4><div class="kv"><span>Оплачено</span><b>' + money(t.paid) + ' из ' + money(t.tariff) + '</b></div>' +
       '<div class="bar' + (t.locked ? ' ok' : '') + '" style="margin:10px 0 8px"><i style="width:' + p + '%"></i></div>' +
       '<div class="note">Остаток: ' + money(t.balance) + (t.balance < 0 ? ' (переплата)' : '') + '</div><div class="pl">' +
-      x.payments.map(q => '<div><span class="d">' + fmtDate(q.date) + '</span><b>' + money(q.amount) + '</b>' + (t.locked || t.status === 'Черновик' ? '' :
+      x.payments.map(q => '<div><span class="d">' + fmtDate(q.date) + '</span><b>' + money(q.amount) + '</b>' + (t.locked || t.status === 'Черновик' || !can('payments_edit') ? '' :
         '<button class="ib" data-pe="' + q.id + '" title="Изменить">' + ico('edit', 15) + '</button><button class="ib del" data-pd="' + q.id + '" title="Удалить">' + ico('trash', 15) + '</button>') + '</div>').join('') + '</div>' +
       (t.status === 'Черновик' ? '<div class="note" style="margin-top:8px">Платежи доступны после выхода из черновика.</div>' :
-        '<div class="row" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">' + (t.locked ? '' : '<button class="btn sm" id="addPay">+ Платёж</button>') +
-        (!t.locked && t.balance > 0 && t.client_id ? '<button class="btn sm" id="remind" title="Подготовить письмо клиенту с напоминанием об оплате">Напомнить об оплате</button>' : '') + '</div>') + '</div></div>';
+        '<div class="row" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">' + (t.locked || !can('payments_add') ? '' : '<button class="btn sm" id="addPay">+ Платёж</button>') +
+        (!t.locked && t.balance > 0 && t.client_id && can('finance_view') ? '<button class="btn sm" id="remind" title="Подготовить письмо клиенту с напоминанием об оплате">Напомнить об оплате</button>' : '') + '</div>') + '</div></div>';
     // --- Задачи
     h += '<div class="pane' + (tab === 'tasks' ? ' on' : '') + '" data-pane="tasks"><div class="sec" id="cardTasks">' + cardTasksHtml(t.id) + '</div></div>';
     // --- История
@@ -1543,8 +1551,11 @@ function renderCard() {
       '<div><time>' + fmtDT(e.at) + '</time><span>' + (e.from ? esc(e.from) + ' → ' : '') + '<b>' + esc(e.to) + '</b>' + (e.source === 'авто' ? ' (авто)' : '') + '</span></div>').join('') + '</div></div>' +
       '<div class="sec"><h4>Журнал изменений</h4><div id="cardLog" class="note">Загрузка…</div></div></div>';
   }
-  h += '</div><div class="cfoot">' + (isNew ? '<button class="btn primary" id="saveCard">Создать черновик</button><button class="btn" id="cancelNew">Отмена</button>' :
-    (t.locked ? '' : view ? '<button class="btn primary" id="editCard">Редактировать</button>' : '<button class="btn primary" id="saveCard">Сохранить</button>' + (S.edit ? '<button class="btn" id="cancelEdit">Отмена</button>' : '')) + '<button class="btn" id="copyTrip" title="Новый рейс с тем же клиентом, маршрутом и тарифом">Создать копию</button><span class="sp"></span><button class="btn danger" id="delCard">В корзину</button>') + '</div>';
+  h += '</div><div class="cfoot">' + (isNew ? (can('trips_create') ? '<button class="btn primary" id="saveCard">Создать черновик</button>' : '') + '<button class="btn" id="cancelNew">Отмена</button>' :
+    (t.locked ? '' : view ? (can('trips_edit') ? '<button class="btn primary" id="editCard">Редактировать</button>' : '') :
+      (can('trips_edit') ? '<button class="btn primary" id="saveCard">Сохранить</button>' + (S.edit ? '<button class="btn" id="cancelEdit">Отмена</button>' : '') : '')) +
+    (can('trips_create') ? '<button class="btn" id="copyTrip" title="Новый рейс с тем же клиентом, маршрутом и тарифом">Создать копию</button>' : '') +
+    (can('trips_delete') ? '<span class="sp"></span><button class="btn danger" id="delCard">В корзину</button>' : '')) + '</div>';
   box.innerHTML = h;
   me(box);
   if (!isNew) { renderCardTasks(); if (tab === 'log') loadTripLog(); }
@@ -2281,7 +2292,7 @@ function renderDir() {
   }
   const emptyH = '<div class="empty"><b>Записей пока нет</b>Нажмите «+», чтобы добавить первую.</div>';
   el.innerHTML = '<div class="wrap"><div class="pghead"><h1>Справочник</h1><div class="seg">' + seg + '</div><span class="sp"></span>' +
-    '<button class="btn primary" id="dirAdd">+ ' + DIR_ADD[S.refTab] + '</button></div>' +
+    (can(cl ? 'clients_manage' : 'dirs_manage') ? '<button class="btn primary" id="dirAdd">+ ' + DIR_ADD[S.refTab] + '</button>' : '') + '</div>' +
     '<div class="panel flush dtbl"><div class="tw"><table class="tbl plain"><thead><tr>' + thead + '</tr></thead><tbody>' + rows + '</tbody></table>' + (rows ? '' : emptyH) + '</div></div>' +
     '<div class="dcards">' + (cards || emptyH) + '</div>' +
     (cl ? '<div class="note">Нажмите на клиента, чтобы изменить. Архивные клиенты недоступны при выборе в рейсе, неактивные — доступны, но с предупреждением. Отсрочка считается от даты получения документов от перевозчика — в календарных или рабочих днях (по календарю из «Настроек»).</div>' :
@@ -2457,6 +2468,11 @@ function holChips(list, kind) {
 function renderSet() {
   if (!S.setDraft) { const s = S.d.settings; S.setDraft = Object.assign({}, s, { holidays: { off: s.holidays.off.slice(), on: s.holidays.on.slice() } }); }
   const s = S.setDraft, y = new Date().getFullYear();
+  const sm = can('settings_manage'), rm = can('roles_manage'); /* SaaS этап 3 */
+  if (!sm && !rm) {
+    $('#v-set').innerHTML = '<div class="wrap" style="max-width:760px"><div class="pghead"><h1>Настройки</h1></div><div class="sset"><div class="panel"><p class="note" style="margin:0">Настройки доступны только владельцу компании и сотрудникам с правами на них.</p></div></div></div>';
+    return;
+  }
   $('#v-set').innerHTML = '<div class="wrap" style="max-width:760px"><div class="pghead"><h1>Настройки</h1></div><div class="sset">' +
     '<div class="panel"><h3>Утренняя сводка на email</h3><p class="note" style="margin:0 0 12px">Письмо приходит каждое утро: погрузки сегодня, задачи, просрочки и ожидаемые оплаты на 7 дней.</p>' +
     '<label class="switch" style="margin-bottom:12px"><input type="checkbox" id="sOn"' + (s.summaryOn ? ' checked' : '') + '><span>Отправлять утреннюю сводку</span></label>' +
@@ -2475,8 +2491,11 @@ function renderSet() {
     '<div class="panel"><h3>Письма клиентам</h3><label class="fld"><span>Подпись в напоминании об оплате</span><textarea id="sSig" style="min-height:90px" placeholder="Например: С уважением, Иван Петров, отдел логистики, +7 900 123-45-67">' + esc(s.signature) + '</textarea></label></div>' +
     '<div class="panel"><h3>Журнал изменений</h3><p class="note" style="margin:0 0 12px">Кто, что и когда менял: рейсы, платежи, клиенты, логисты. Для каждого рейса история также видна во вкладке «История».</p><button class="btn" id="jOpen">Открыть журнал</button></div>' +
     '<div class="panel"><div class="kv"><span>Часовой пояс</span><b>' + esc(s.timezone) + '</b></div><div class="note" style="margin-top:8px">Автозапуск: <span id="autoInfo">проверяем…</span></div></div>' +
-    '<div><button class="btn primary" id="sSave">Сохранить настройки</button></div></div></div>';
+    '<div><button class="btn primary" id="sSave">Сохранить настройки</button></div>' +
+    (rm ? '<div class="panel"><h3>Роли и права доступа</h3><p class="note" style="margin:0 0 12px">Права проверяются на сервере при каждом действии — скрытые кнопки лишь удобство. Роль «Владелец компании» всегда имеет полный доступ и не изменяется.</p><div id="rolesBox"><div class="note">Загрузка…</div></div><div style="margin-top:12px"><button class="btn" id="rAdd">+ Добавить роль</button></div></div>' : '') +
+    '</div></div>';
   me($('#v-set'));
+  if (rm) loadRoles();
   api('settingsInfo', {}).then(r => {
     if (!r.ok || !$('#sumInfo')) return;
     const i = r.data, st = (o, okTxt) => !o ? '' : o.ok ? okTxt(o) : 'Ошибка: ' + esc(o.error || '');
@@ -2486,9 +2505,56 @@ function renderSet() {
     $('#autoInfo').innerHTML = i.triggers.ok ? 'сводка — <b>' + (i.triggers.summary ? 'включена' : 'выключена') + '</b>, копия — <b>' + (i.triggers.backup ? 'включена' : 'выключена') + '</b>' : '<span class="txt-bad">нет доступа к триггерам — запустите setup() в редакторе Apps Script и разрешите доступ</span>';
   });
 }
+/* SaaS этап 3: управление ролями и правами */
+function findRole(k) { return S.rolesData ? S.rolesData.roles.find(x => x.key === k) : null; }
+async function loadRoles() {
+  const r = await api('rolesList', {});
+  const box = $('#rolesBox'); if (!box) return;
+  if (!r.ok) { box.innerHTML = '<div class="note">' + esc(r.error) + '</div>'; return; }
+  S.rolesData = r.data;
+  box.innerHTML = r.data.roles.map(ro => '<div class="rrow"><div><b>' + esc(ro.name) + '</b>' + (ro.custom ? '' : ' <span class="note">· стандартная</span>') +
+    '<div class="note">' + (ro.key === 'owner' ? 'полный доступ, не изменяется' : 'прав: ' + ro.perms.length + (ro.users ? ' · сотрудников: ' + ro.users : '')) + '</div></div>' +
+    '<span style="display:flex;gap:6px;flex-wrap:wrap">' + (ro.key === 'owner' ? '' :
+      '<button class="btn sm" data-rEdit="' + esc(ro.key) + '">Изменить</button>' +
+      (ro.custom ? '<button class="btn sm danger" data-rDel="' + esc(ro.key) + '">Удалить</button>' : '<button class="btn sm" data-rDel="' + esc(ro.key) + '">Сбросить</button>')) + '</span></div>').join('');
+}
+function roleModal(ro) {
+  const P = S.rolesData ? S.rolesData.perms : {};
+  const groups = {};
+  Object.keys(P).forEach(k => { const g = P[k].group || 'Прочее'; (groups[g] = groups[g] || []).push(k); });
+  const cur = ro ? ro.perms.slice() : ['trips_view'];
+  const isCustom = !!(ro && ro.custom);
+  modal({ title: ro ? 'Роль: ' + ro.name : 'Новая роль', body:
+    (isCustom ? '<label class="fld" style="margin-bottom:10px"><span>Название роли</span><input id="rName" type="text" value="' + esc(ro.name) + '" maxlength="40"></label>'
+      : '<p class="note" style="margin:0 0 10px">Стандартная роль «' + esc(ro.name) + '»: отметьте права — они сохранятся как настройки этой роли в вашей компании.</p>') +
+    '<div class="note" style="margin:0 0 4px">Права роли:</div>' +
+    Object.keys(groups).map(g => '<div style="margin:8px 0 2px"><b>' + esc(g) + '</b></div>' + groups[g].map(k =>
+      '<label class="switch"><input type="checkbox" data-pk="' + k + '"' + (cur.indexOf(k) >= 0 ? ' checked' : '') + '><span>' + esc(P[k].label) + '</span></label>').join('') + '</div>').join(''),
+    actions: [{ label: 'Отмена', close: true }, { label: 'Сохранить', cls: 'primary', fn: async elm => {
+      const perms = [].slice.call(elm.querySelectorAll('input[data-pk]:checked')).map(i => i.dataset.pk);
+      const name = isCustom ? $('#rName', elm).value.trim() : (ro ? ro.name : '');
+      if (isCustom && !name) { toast('Укажите название роли', 'err2'); return; }
+      if (!perms.length) { toast('Выберите хотя бы одно право', 'err2'); return; }
+      const r = await api('saveRole', { key: ro ? ro.key : '', name: name, perms: perms });
+      if (!r.ok) { toast(r.error, 'err2'); return; }
+      closeModal(); toast('Роль сохранена', 'ok'); loadRoles(); refreshAll();
+    } }] });
+}
 $('#v-set').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const D = S.setDraft;
+  const rEd = e.target.closest('[data-rEdit]');
+  if (rEd) { const ro = findRole(rEd.dataset.rEdit); if (ro) roleModal(ro); return; }
+  const rDl = e.target.closest('[data-rDel]');
+  if (rDl) {
+    const ro = findRole(rDl.dataset.rDel); if (!ro) return;
+    const okD = await ask(ro.custom ? 'Удалить роль «' + ro.name + '»?' : 'Сбросить права роли «' + ro.name + '» к стандартным?', ro.custom ? 'Удалить' : 'Сбросить', true);
+    if (!okD) return;
+    const r = await api('deleteRole', { key: ro.key });
+    if (!r.ok) { toast(r.error, 'err2'); return; }
+    toast(ro.custom ? 'Роль удалена' : 'Права роли сброшены к стандартным', 'ok'); loadRoles(); return;
+  }
+  if (b.id === 'rAdd') { roleModal(null); return; }
   if (b.dataset.hd) { syncSetDraft(); const p = b.dataset.hd.split(':'); D.holidays[p[0]] = D.holidays[p[0]].filter(x => x !== p[1]); renderSet(); return; }
   if (b.id === 'hAdd') {
     const d = $('#hD').value; if (!d) { toast('Выберите дату', 'err2'); return; }
@@ -2534,6 +2600,20 @@ function journalModal() {
   let t; $('#jq', el).addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
   el.addEventListener('click', e => { const a = e.target.closest('[data-ot]'); if (a) { e.preventDefault(); closeModal(); openTrip(a.dataset.ot); } });
   load();
+}
+
+/* ============ Права (SaaS ЭТАП 3) ============ */
+/* Скрытие недоступных разделов и кнопок — только удобство интерфейса;
+   настоящий запрет проверяет сервер (сторож прав в server.js) при каждом запросе. */
+function applyPerms() {
+  const owner = !S.perms.length || S.perms === null;
+  const ok = p => owner || can(p);
+  const NEED = { dash: 'finance_view', fin: 'finance_view', an: 'finance_view', pay: 'finance_view' };
+  $$('#nav button[data-v]').forEach(b => { const n = NEED[b.dataset.v]; if (n) b.hidden = !ok(n); });
+  $$('#bnav button[data-b]').forEach(b => { const n = NEED[b.dataset.b]; if (n) b.hidden = !ok(n); });
+  const nc = ok('trips_create');
+  const nt = $('#newTrip'); if (nt) nt.hidden = !nc;
+  const bp = $('#bPlus'); if (bp) bp.hidden = !nc;
 }
 
 /* ============ Вход (SaaS ЭТАП 1) ============ */
@@ -2582,6 +2662,7 @@ window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault()
     return;
   }
   S.d = r.data; reindex(); S.stamp = hhmm();
+  S.perms = Array.isArray(r.data.perms) ? r.data.perms : []; applyPerms(); /* SaaS этап 3 */
   const lu = S.d.lastUi;
   if (lu && lu.filters) S.f = Object.assign(defF(), lu.filters, { ids: null, idsLabel: '', quick: Array.isArray(lu.filters.quick) ? lu.filters.quick : [] });
   if (lu && lu.sort && lu.sort.key && COLS.some(c => c.k === lu.sort.key)) S.sort = lu.sort;
