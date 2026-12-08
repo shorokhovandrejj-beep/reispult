@@ -422,6 +422,10 @@ button.arow:hover{background:var(--fill)}
 .authCard .fld{margin-bottom:12px}
 .authCard input{width:100%}
 .authCard .btn{width:100%;margin-top:4px}
+/* SaaS этап 4: ссылки на экранах входа (регистрация/восстановление) и блок ссылки сброса */
+.authLinks{display:flex;justify-content:space-between;gap:10px;margin-top:12px;flex-wrap:wrap}
+.authLnk{border:0;background:none;color:var(--accent-text);font-size:13px;font-weight:500;cursor:pointer;padding:4px 0}
+.fgbox{margin:12px 0 2px;border:1px solid var(--line);border-radius:var(--rc);padding:12px}
 @media (max-width:900px){.authCard{padding:22px 18px}}
 .trashrow{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line2)}
 .trashrow:last-child{border-bottom:0}
@@ -2616,36 +2620,107 @@ function applyPerms() {
   const bp = $('#bPlus'); if (bp) bp.hidden = !nc;
 }
 
-/* ============ Вход (SaaS ЭТАП 1) ============ */
+/* ============ Вход, регистрация компании, восстановление пароля (SaaS ЭТАПЫ 1 и 4) ============ */
 let authShown = false;
+let AUTH_RESET_TOKEN = '';
 function authErr(msg) { const e = $('#authErr'); if (e) { e.hidden = !msg; e.textContent = msg || ''; } }
-async function showAuth() {
-  if (authShown) return; authShown = true;
-  const ov = $('#authOv'); ov.hidden = false;
-  const st = await api('authStatus');
-  const setup = st.ok && st.data && !st.data.hasUsers;
-  $('#authTitle').textContent = setup ? 'Первый запуск RUTEMO' : 'Вход в RUTEMO';
-  $('#authNote').textContent = setup
-    ? 'Создайте аккаунт владельца — он получит полный доступ к компании.'
-    : 'Введите email и пароль, чтобы продолжить.';
-  const f = $('#authForm');
-  f.innerHTML = (setup ? '<label class="fld"><span>ФИО владельца</span><input id="au_fio" type="text" autocomplete="name" required></label>' : '')
-    + '<label class="fld"><span>Email</span><input id="au_email" type="email" autocomplete="username" required></label>'
-    + '<label class="fld"><span>Пароль</span><input id="au_pass" type="password" autocomplete="current-password" required></label>'
-    + (setup ? '<label class="fld"><span>Повторите пароль</span><input id="au_pass2" type="password" autocomplete="new-password" required></label>' : '')
-    + '<button class="btn primary" type="submit">' + (setup ? 'Создать аккаунт и войти' : 'Войти') + '</button>';
+const fldHtml = (id, label, type, ac) => '<label class="fld"><span>' + label + '</span><input id="' + id + '" type="' + type + '"' + (ac ? ' autocomplete="' + ac + '"' : '') + ' required></label>';
+
+function renderAuth(mode) {
+  authShown = true;
+  $('#authOv').hidden = false;
+  authErr('');
+  const f = $('#authForm'), title = $('#authTitle'), note = $('#authNote');
+  let html = '', btn = 'Войти';
+  if (mode === 'setup') {
+    title.textContent = 'Первый запуск RUTEMO';
+    note.textContent = 'Создайте аккаунт владельца — он получит полный доступ к компании.';
+    html = fldHtml('au_fio', 'ФИО владельца', 'text', 'name')
+      + fldHtml('au_email', 'Email', 'email', 'username')
+      + fldHtml('au_pass', 'Пароль', 'password', 'new-password')
+      + fldHtml('au_pass2', 'Повторите пароль', 'password', 'new-password');
+    btn = 'Создать аккаунт и войти';
+  } else if (mode === 'login') {
+    title.textContent = 'Вход в RUTEMO';
+    note.textContent = 'Введите email и пароль, чтобы продолжить.';
+    html = fldHtml('au_email', 'Email', 'email', 'username')
+      + fldHtml('au_pass', 'Пароль', 'password', 'current-password')
+      + '<div class="authLinks"><button type="button" class="authLnk" data-am="register">Зарегистрировать компанию</button>'
+      + '<button type="button" class="authLnk" data-am="forgot">Забыли пароль?</button></div>';
+  } else if (mode === 'register') {
+    title.textContent = 'Регистрация компании';
+    note.textContent = 'Компания получит своё изолированное рабочее пространство, а вы станете её владельцем с полным доступом.';
+    html = fldHtml('au_company', 'Название компании', 'text', 'organization')
+      + '<label class="fld"><span>ИНН компании (10 или 12 цифр)</span><input id="au_inn" type="text" inputmode="numeric" autocomplete="off" required></label>'
+      + fldHtml('au_fio', 'ФИО администратора', 'text', 'name')
+      + fldHtml('au_email', 'Email', 'email', 'username')
+      + fldHtml('au_pass', 'Пароль', 'password', 'new-password')
+      + fldHtml('au_pass2', 'Повторите пароль', 'password', 'new-password')
+      + '<div class="authLinks"><button type="button" class="authLnk" data-am="login">← Вернуться ко входу</button></div>';
+    btn = 'Создать компанию и войти';
+  } else if (mode === 'forgot') {
+    title.textContent = 'Восстановление пароля';
+    note.textContent = 'Укажите email — RUTEMO покажет ссылку для сброса пароля. Её нужно открыть самому или передать пользователю вручную (почта будет подключена позже).';
+    html = fldHtml('au_email', 'Email', 'email', 'username')
+      + '<div id="fgRes"></div>'
+      + '<div class="authLinks"><button type="button" class="authLnk" data-am="login">← Вернуться ко входу</button></div>';
+    btn = 'Получить ссылку для сброса';
+  } else if (mode === 'reset') {
+    title.textContent = 'Новый пароль';
+    note.textContent = 'Придумайте новый пароль для входа в RUTEMO.';
+    html = fldHtml('au_pass', 'Новый пароль', 'password', 'new-password')
+      + fldHtml('au_pass2', 'Повторите пароль', 'password', 'new-password');
+    btn = 'Сохранить пароль';
+  }
+  f.innerHTML = html + '<button class="btn primary" type="submit">' + btn + '</button>';
   f.onsubmit = async e => {
     e.preventDefault(); authErr('');
-    const email = $('#au_email').value.trim();
-    const pass = $('#au_pass').value;
-    const p = setup ? { email: email, password: pass, fio: $('#au_fio').value.trim() } : { email: email, password: pass };
-    if (setup && pass !== $('#au_pass2').value) { authErr('Пароли не совпадают.'); return; }
-    const r = await api(setup ? 'authSetup' : 'authLogin', p);
-    if (r.ok) { location.reload(); return; }
-    authErr(r.error || 'Не удалось войти.');
+    const val = id => { const el = $('#' + id); return el ? el.value.trim() : ''; };
+    const passOf = () => $('#au_pass').value;
+    if (mode === 'login') {
+      const r = await api('authLogin', { email: val('au_email'), password: passOf() });
+      if (r.ok) { location.reload(); return; }
+      authErr(r.error || 'Не удалось войти.');
+    } else if (mode === 'setup') {
+      if (passOf() !== $('#au_pass2').value) { authErr('Пароли не совпадают.'); return; }
+      const r = await api('authSetup', { email: val('au_email'), password: passOf(), fio: val('au_fio') });
+      if (r.ok) { location.reload(); return; }
+      authErr(r.error || 'Не удалось создать аккаунт.');
+    } else if (mode === 'register') {
+      if (passOf() !== $('#au_pass2').value) { authErr('Пароли не совпадают.'); return; }
+      const r = await api('authRegister', { company: val('au_company'), inn: val('au_inn'), fio: val('au_fio'), email: val('au_email'), password: passOf(), password2: $('#au_pass2').value });
+      if (r.ok) { location.reload(); return; }
+      authErr(r.error || 'Не удалось зарегистрировать компанию.');
+    } else if (mode === 'forgot') {
+      const r = await api('authForgot', { email: val('au_email') });
+      if (!r.ok) { authErr(r.error || 'Не удалось получить ссылку.'); return; }
+      const link = location.origin + location.pathname + '?reset=' + r.data.rtoken;
+      $('#fgRes').innerHTML = '<div class="fgbox"><b>Ссылка готова</b><p class="note" style="margin:6px 0 10px">Откройте её в браузере или передайте пользователю (например, в мессенджере). Действует 24 часа.</p>'
+        + '<div class="copybox"><div class="line"><label class="fld" style="flex:1"><span>Ссылка для сброса пароля</span><input id="fgLink" readonly value="' + link + '"></label>'
+        + '<button type="button" class="btn" id="fgCopy">Копировать</button><a class="btn primary" href="' + link + '">Открыть</a></div></div></div>';
+      const cb = $('#fgCopy'); if (cb) cb.onclick = () => copyWithToast(link, 'Ссылка скопирована');
+    } else if (mode === 'reset') {
+      if (passOf() !== $('#au_pass2').value) { authErr('Пароли не совпадают.'); return; }
+      const r = await api('authReset', { token: AUTH_RESET_TOKEN, password: passOf(), password2: $('#au_pass2').value });
+      if (!r.ok) { authErr(r.error || 'Не удалось изменить пароль.'); return; }
+      note.textContent = 'Пароль изменён. Сейчас откроется экран входа — войдите с новым паролем.';
+      f.innerHTML = '';
+      setTimeout(() => location.replace(location.pathname), 1500);
+    }
   };
-  const first = $('#au_fio') || $('#au_email'); if (first) first.focus();
+  const first = f.querySelector('input'); if (first) first.focus();
 }
+
+async function showAuth() {
+  if (authShown) return;
+  const st = await api('authStatus');
+  const setup = st.ok && st.data && !st.data.hasUsers;
+  renderAuth(setup ? 'setup' : 'login');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('.authLnk');
+  if (b) { e.preventDefault(); authErr(''); renderAuth(b.dataset.am); }
+});
 async function doLogout() {
   await api('authLogout', {});
   location.reload();
@@ -2655,6 +2730,9 @@ document.addEventListener('click', e => { if (e.target.closest('#logoutBtn')) { 
 /* ============ Старт ============ */
 window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
 (async function init() {
+  /* SaaS этап 4: ссылка восстановления пароля (?reset=TOKEN) — показываем экран нового пароля до входа */
+  const rq = new URLSearchParams(location.search).get('reset');
+  if (rq) { AUTH_RESET_TOKEN = rq; renderAuth('reset'); return; }
   const r = await api('bootstrap');
   if (!r.ok && r.code === 'auth') { showAuth(); return; }
   if (!r.ok) {

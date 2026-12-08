@@ -54,7 +54,7 @@ app.use(express.json({ limit: '2mb' }));
 /* ============================== SaaS ЭТАП 1: замки (авторизация) ==============================
    Публичные методы доступны без входа; все остальные требуют валидную сессию (cookie rutemo_session).
    Компания пользователя определяется ТОЛЬКО по сессии на сервере (никогда из запроса). */
-const PUBLIC_METHODS = { authSetup: 1, authLogin: 1, authStatus: 1 };
+const PUBLIC_METHODS = { authSetup: 1, authLogin: 1, authStatus: 1, authRegister: 1, authForgot: 1, authReset: 1 }; /* SaaS этап 4 */
 const COOKIE_NAME = 'rutemo_session';
 const COOKIE_MAX_AGE = 30 * 24 * 3600; // 30 дней, синхронно с SESSION_DAYS в auth.js
 
@@ -73,6 +73,9 @@ const API = {
   authSetup:  { fn: auth.authSetup,  pub: true },
   authLogin:  { fn: auth.authLogin,  pub: true },
   authStatus: { fn: auth.authStatus, pub: true },
+  authRegister: { fn: auth.authRegister, pub: true, write: true }, /* SaaS этап 4 */
+  authForgot:   { fn: auth.authForgot,   pub: true },
+  authReset:    { fn: auth.authReset,    pub: true, write: true },
   authLogout: { fn: auth.authLogout, write: true },
   authMe:     { fn: auth.authMe },
 
@@ -165,7 +168,7 @@ app.post('/api', (req, res) => {
       p._role = sess.user.role;
       journal.setContext(sess.user.company_id, sess.user.fio || sess.user.email);
     }
-    if (def.fn === auth.authLogin) p._ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    if (def.fn === auth.authLogin || def.fn === auth.authRegister || def.fn === auth.authForgot) p._ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
     const cid = sess ? sess.user.company_id : null;
     let data;
     if (def.write) {
