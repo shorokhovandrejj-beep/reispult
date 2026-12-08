@@ -2474,10 +2474,14 @@ function renderSet() {
   const s = S.setDraft, y = new Date().getFullYear();
   const sm = can('settings_manage'), rm = can('roles_manage'); /* SaaS этап 3 */
   if (!sm && !rm) {
-    $('#v-set').innerHTML = '<div class="wrap" style="max-width:760px"><div class="pghead"><h1>Настройки</h1></div><div class="sset"><div class="panel"><p class="note" style="margin:0">Настройки доступны только владельцу компании и сотрудникам с правами на них.</p></div></div></div>';
+    /* SaaS этап 5: без прав на настройки пользователь всё равно видит личный кабинет и может сменить пароль */
+    $('#v-set').innerHTML = '<div class="wrap" style="max-width:760px"><div class="pghead"><h1>Настройки</h1></div><div class="sset"><div id="cabBox"><div class="panel"><div class="note">Загрузка…</div></div></div></div></div>';
+    me($('#v-set'));
+    loadCabinet();
     return;
   }
   $('#v-set').innerHTML = '<div class="wrap" style="max-width:760px"><div class="pghead"><h1>Настройки</h1></div><div class="sset">' +
+    '<div id="cabBox"><div class="panel"><div class="note">Загрузка…</div></div></div>' +
     '<div class="panel"><h3>Утренняя сводка на email</h3><p class="note" style="margin:0 0 12px">Письмо приходит каждое утро: погрузки сегодня, задачи, просрочки и ожидаемые оплаты на 7 дней.</p>' +
     '<label class="switch" style="margin-bottom:12px"><input type="checkbox" id="sOn"' + (s.summaryOn ? ' checked' : '') + '><span>Отправлять утреннюю сводку</span></label>' +
     '<div class="grid"><label class="fld"><span>Email для сводки (один адрес)</span><input id="sEm" type="email" placeholder="Например: director@company.ru" value="' + esc(s.summaryEmail) + '"></label>' +
@@ -2500,6 +2504,7 @@ function renderSet() {
     '</div></div>';
   me($('#v-set'));
   if (rm) loadRoles();
+  loadCabinet(); /* SaaS этап 5 */
   api('settingsInfo', {}).then(r => {
     if (!r.ok || !$('#sumInfo')) return;
     const i = r.data, st = (o, okTxt) => !o ? '' : o.ok ? okTxt(o) : 'Ошибка: ' + esc(o.error || '');
@@ -2509,6 +2514,56 @@ function renderSet() {
     $('#autoInfo').innerHTML = i.triggers.ok ? 'сводка — <b>' + (i.triggers.summary ? 'включена' : 'выключена') + '</b>, копия — <b>' + (i.triggers.backup ? 'включена' : 'выключена') + '</b>' : '<span class="txt-bad">нет доступа к триггерам — запустите setup() в редакторе Apps Script и разрешите доступ</span>';
   });
 }
+/* SaaS этап 5: личный кабинет (карточка компании + аккаунт + смена пароля) */
+async function loadCabinet() {
+  const box = $('#cabBox'); if (!box) return;
+  const r = await api('companyInfo', {});
+  if (!r.ok) { box.innerHTML = '<div class="panel"><div class="note">' + esc(r.error || 'Не удалось загрузить личный кабинет.') + '</div></div>'; return; }
+  const c = r.data.company || {}, a = r.data.account || {};
+  const sm = can('settings_manage');
+  const dt = d => d ? d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4) : '—';
+  box.innerHTML = '<div class="panel"><h3>Личный кабинет</h3>' +
+    (sm
+      ? '<div class="grid"><label class="fld"><span>Название компании</span><input id="cbName" value="' + esc(c.name || '') + '"></label>' +
+        '<label class="fld"><span>ИНН</span><input id="cbInn" inputmode="numeric" value="' + esc(c.inn || '') + '"></label></div>' +
+        '<div class="grid" style="margin-top:4px"><label class="fld"><span>Телефон</span><input id="cbPhone" type="tel" value="' + esc(c.phone || '') + '"></label>' +
+        '<label class="fld"><span>Email компании</span><input id="cbEmail" type="email" value="' + esc(c.email || '') + '"></label></div>' +
+        '<label class="fld" style="margin-top:4px"><span>Адрес (необязательно)</span><input id="cbAddr" value="' + esc(c.address || '') + '"></label>' +
+        '<div style="margin-top:12px"><button class="btn primary" id="cbSave">Сохранить данные компании</button></div>'
+      : '<div class="kv"><span>Компания</span><b>' + esc(c.name || '—') + '</b></div><div class="kv"><span>ИНН</span><b>' + esc(c.inn || '—') + '</b></div>' +
+        '<p class="note" style="margin:8px 0 0">Данные компании может менять владелец и сотрудники с правом управления настройками.</p>') +
+    '</div>' +
+    '<div class="panel"><h3>Мой аккаунт</h3>' +
+    '<div class="kv"><span>Вход (email)</span><b>' + esc(a.email || '—') + '</b></div>' +
+    '<div class="kv"><span>ФИО</span><b>' + esc(a.fio || '—') + '</b></div>' +
+    '<div class="kv"><span>Роль</span><b>' + esc(a.role_label || a.role || '—') + '</b></div>' +
+    '<div class="kv"><span>Компания зарегистрирована</span><b>' + dt(c.created_at) + '</b></div>' +
+    '<div class="kv"><span>Сотрудников в компании</span><b>' + (r.data.staff || 1) + '</b></div>' +
+    '</div>' +
+    '<div class="panel"><h3>Смена пароля</h3>' +
+    '<label class="fld"><span>Текущий пароль</span><input id="pwCur" type="password" autocomplete="current-password"></label>' +
+    '<div class="grid" style="margin-top:4px"><label class="fld"><span>Новый пароль</span><input id="pwNew" type="password" autocomplete="new-password"></label>' +
+    '<label class="fld"><span>Повторите новый пароль</span><input id="pw2" type="password" autocomplete="new-password"></label></div>' +
+    '<div style="margin-top:12px"><button class="btn primary" id="pwSave">Изменить пароль</button>' +
+    '<span class="note" style="margin-left:10px">После смены пароля другие устройства выйдут из аккаунта.</span></div>' +
+    '</div>';
+  const cbSave = $('#cbSave');
+  if (cbSave) cbSave.onclick = async () => {
+    const res = await api('saveCompany', { name: $('#cbName').value.trim(), inn: $('#cbInn').value.trim(), phone: $('#cbPhone').value.trim(), email: $('#cbEmail').value.trim(), address: $('#cbAddr').value.trim() });
+    if (!res.ok) { modal({ title: 'Не удалось сохранить', body: '<p class="note">' + esc(res.error || '') + '</p>', actions: [{ label: 'Понятно', cls: 'primary', close: true }] }); return; }
+    toast('Данные компании сохранены', 'ok');
+    refreshAll();
+  };
+  const pwSave = $('#pwSave');
+  if (pwSave) pwSave.onclick = async () => {
+    if ($('#pwNew').value !== $('#pw2').value) { modal({ title: 'Проверьте пароль', body: '<p class="note">Новые пароли не совпадают.</p>', actions: [{ label: 'Понятно', cls: 'primary', close: true }] }); return; }
+    const res = await api('changePassword', { current: $('#pwCur').value, password: $('#pwNew').value, password2: $('#pw2').value });
+    if (!res.ok) { modal({ title: 'Не удалось изменить пароль', body: '<p class="note">' + esc(res.error || '') + '</p>', actions: [{ label: 'Понятно', cls: 'primary', close: true }] }); return; }
+    $('#pwCur').value = ''; $('#pwNew').value = ''; $('#pw2').value = '';
+    toast('Пароль изменён', 'ok');
+  };
+}
+
 /* SaaS этап 3: управление ролями и правами */
 function findRole(k) { return S.rolesData ? S.rolesData.roles.find(x => x.key === k) : null; }
 async function loadRoles() {

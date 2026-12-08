@@ -18,6 +18,7 @@ const fleet = require('./src/api/fleet');
 const cities = require('./src/api/cities');
 const auth = require('./src/api/auth');
 const roles = require('./src/api/roles');
+const cabinet = require('./src/api/cabinet'); /* SaaS этап 5 */
 const { delta } = require('./src/api/read');
 const { AppError } = require('./src/apperror');
 const journal = require('./src/journal');
@@ -42,6 +43,7 @@ const METHOD_PERM = {
   dashboard: 'finance_view', analytics: 'finance_view', finance: 'finance_view',
   reminder: 'finance_view', unpaidDigest: 'finance_view', summaryPreview: 'finance_view', sendSummaryNow: 'settings_manage',
   journal: 'journal_view',
+  saveCompany: 'settings_manage', /* SaaS этап 5: карточку компании правит владелец/админ (companyInfo и changePassword — только вход) */
   rolesList: ['roles_manage', 'staff_manage'], saveRole: 'roles_manage', deleteRole: 'roles_manage'
 };
 
@@ -78,6 +80,11 @@ const API = {
   authReset:    { fn: auth.authReset,    pub: true, write: true },
   authLogout: { fn: auth.authLogout, write: true },
   authMe:     { fn: auth.authMe },
+
+  /* --- SaaS этап 5: личный кабинет --- */
+  companyInfo:   { fn: cabinet.companyInfo },
+  saveCompany:   { fn: cabinet.saveCompany, write: true },
+  changePassword:{ fn: cabinet.changePassword, write: true },
 
   bootstrap:       { fn: read.bootstrap },
   getTrip:         { fn: read.getTrip },
