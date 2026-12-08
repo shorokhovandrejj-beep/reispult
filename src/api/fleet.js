@@ -11,6 +11,7 @@ const { AppError } = require('../apperror');
 const { str, newId, normFio, normPlate, PLATE_AUTO_RE, PLATE_TRAILER_RE } = require('../util');
 const { nowStr } = require('../dates');
 const { log, diffObj } = require('../journal');
+const { cidOf, getOwned } = require('../tenant');
 
 const STATES = ['active', 'inactive', 'archived'];
 const stateOf = v => (STATES.indexOf(v) >= 0 ? v : 'active');
@@ -21,12 +22,13 @@ const fioOf = d => [d.last, d.first, d.middle].filter(Boolean).join(' ');
 const normPhone = s => str(s).replace(/[^\d+]/g, '');
 
 /* Сравнение названий без учёта регистра: COLLATE NOCASE в SQLite не работает с кириллицей. */
-const nameTaken = (table, name, excludeId) =>
-  db.prepare('SELECT id, name FROM ' + table).all()
+const nameTaken = (table, name, excludeId, cid) =>
+  db.prepare('SELECT id, name FROM ' + table + ' WHERE company_id = ?').all(cid)
     .some(r => r.name.toLowerCase() === name.toLowerCase() && r.id !== excludeId);
 
 /* ============================== Водители ============================== */
 function saveDriver(p) {
+  const cid = cidOf(p);
   /* ФИО можно передать одним полем (p.fio) или раздельно (p.last/p.first/p.middle). */
   let parts;
   if (str(p.fio)) {
@@ -44,8 +46,7 @@ function saveDriver(p) {
   const DL = { last: 'Фамилия', first: 'Имя', middle: 'Отчество', phone: 'Телефон', note: 'Примечание', state: 'Статус' };
 
   if (p.id) {
-    const d = db.prepare('SELECT * FROM drivers WHERE id = ?').get(p.id);
-    if (!d) throw new AppError('Водитель не найден.');
+    const d = getOwned('drivers', p.id, cid, 'Водитель не найден.');
     const next = Object.assign({}, d, rec);
     db.prepare('UPDATE drivers SET last = ?, first = ?, middle = ?, phone = ?, note = ?, state = ? WHERE id = ?')
       .run(next.last, next.first, next.middle, next.phone, next.note, next.state, d.id);
@@ -55,19 +56,20 @@ function saveDriver(p) {
   }
 
   /* Точная копия (ФИО + телефон) уже есть — дубликат. Разные люди с одинаковыми ФИО проходят. */
-  const dup = db.prepare('SELECT id FROM drivers WHERE last = ? AND first = ? AND middle = ? AND phone = ?')
-    .get(last, first, middle, phone);
+  const dup = db.prepare('SELECT id FROM drivers WHERE last = ? AND first = ? AND middle = ? AND phone = ? AND company_id = ?')
+    .get(last, first, middle, phone, cid);
   if (dup) throw new AppError('Водитель с такими данными уже есть в справочнике.');
 
   const id = newId();
-  db.prepare('INSERT INTO drivers (id, last, first, middle, phone, note, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, last, first, middle, phone, note, state, nowStr());
+  db.prepare('INSERT INTO drivers (id, last, first, middle, phone, note, state, created_at, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, last, first, middle, phone, note, state, nowStr(), cid);
   log('Водитель', id, '', 'создание', [{ field: 'Водитель', old: '', nw: fioOf({ last, first, middle }) }]);
   return { id };
 }
 
 /* ============================== Перевозчики ============================== */
 function saveCarrier(p) {
+  const cid = cidOf(p);
   const name = str(p.name).replace(/\s+/g, ' ');
   if (!name) throw new AppError('Укажите название перевозчика.');
   const inn = str(p.inn);
@@ -77,11 +79,10 @@ function saveCarrier(p) {
   const CL = { name: 'Название', inn: 'ИНН', contacts: 'Контакты', note: 'Примечание', state: 'Статус' };
 
   if (p.id) {
-    const c = db.prepare('SELECT * FROM carriers WHERE id = ?').get(p.id);
-    if (!c) throw new AppError('Перевозчик не найден.');
-    if (nameTaken('carriers', name, c.id)) throw new AppError('Перевозчик с таким названием уже есть в справочнике.');
+    const c = getOwned('carriers', p.id, cid, 'Перевозчик не найден.');
+    if (nameTaken('carriers', name, c.id, cid)) throw new AppError('Перевозчик с таким названием уже есть в справочнике.');
     if (inn) {
-      const clashInn = db.prepare('SELECT id FROM carriers WHERE inn = ? AND id != ?').get(inn, c.id);
+      const clashInn = db.prepare('SELECT id FROM carriers WHERE inn = ? AND id != ? AND company_id = ?').get(inn, c.id, cid);
       if (clashInn) throw new AppError('Перевозчик с таким ИНН уже есть в справочнике.');
     }
     const next = Object.assign({}, c, rec);
@@ -92,14 +93,14 @@ function saveCarrier(p) {
     return { id: c.id };
   }
 
-  if (nameTaken('carriers', name))
+  if (nameTaken('carriers', name, null, cid))
     throw new AppError('Перевозчик с таким названием уже есть в справочнике.');
-  if (inn && db.prepare('SELECT id FROM carriers WHERE inn = ?').get(inn))
+  if (inn && db.prepare('SELECT id FROM carriers WHERE inn = ? AND company_id = ?').get(inn, cid))
     throw new AppError('Перевозчик с таким ИНН уже есть в справочнике.');
 
   const id = newId();
-  db.prepare('INSERT INTO carriers (id, name, inn, contacts, note, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(id, name, inn, contacts, note, state, nowStr());
+  db.prepare('INSERT INTO carriers (id, name, inn, contacts, note, state, created_at, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, name, inn, contacts, note, state, nowStr(), cid);
   log('Перевозчик', id, '', 'создание', [{ field: 'Перевозчик', old: '', nw: name }]);
   return { id };
 }
@@ -121,6 +122,7 @@ function saveVehicle(p) { return savePlated(p, 'vehicle'); }
 function saveTrailer(p) { return savePlated(p, 'trailer'); }
 
 function savePlated(p, kind) {
+  const cid = cidOf(p);
   const isTr = kind === 'trailer';
   const table = isTr ? 'trailers' : 'vehicles';
   const label = isTr ? 'Прицеп' : 'Тягач';
@@ -132,9 +134,8 @@ function savePlated(p, kind) {
                   : { plate: 'Госномер', brand: 'Марка', note: 'Примечание', state: 'Статус' };
 
   if (p.id) {
-    const v = db.prepare('SELECT * FROM ' + table + ' WHERE id = ?').get(p.id);
-    if (!v) throw new AppError(label + ' не найден.');
-    const clash = db.prepare('SELECT id FROM ' + table + ' WHERE plate = ? AND id != ?').get(plate, v.id);
+    const v = getOwned(table, p.id, cid, label + ' не найден.');
+    const clash = db.prepare('SELECT id FROM ' + table + ' WHERE plate = ? AND id != ? AND company_id = ?').get(plate, v.id, cid);
     if (clash) throw new AppError(label + ' с таким госномером уже есть в справочнике.');
     const next = Object.assign({}, v, rec);
     db.prepare('UPDATE ' + table + ' SET plate = ?, ' + (isTr ? 'type' : 'brand') + ' = ?, note = ?, state = ? WHERE id = ?')
@@ -144,14 +145,14 @@ function savePlated(p, kind) {
     return { id: v.id };
   }
 
-  if (db.prepare('SELECT id FROM ' + table + ' WHERE plate = ?').get(plate))
+  if (db.prepare('SELECT id FROM ' + table + ' WHERE plate = ? AND company_id = ?').get(plate, cid))
     throw new AppError(label + ' с таким госномером уже есть в справочнике.');
 
   const id = newId();
-  if (isTr) db.prepare('INSERT INTO trailers (id, plate, type, note, state, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(id, plate, extra, note, state, nowStr());
-  else db.prepare('INSERT INTO vehicles (id, plate, brand, note, state, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(id, plate, extra, note, state, nowStr());
+  if (isTr) db.prepare('INSERT INTO trailers (id, plate, type, note, state, created_at, company_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(id, plate, extra, note, state, nowStr(), cid);
+  else db.prepare('INSERT INTO vehicles (id, plate, brand, note, state, created_at, company_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(id, plate, extra, note, state, nowStr(), cid);
   log(label, id, '', 'создание', [{ field: label, old: '', nw: plate }]);
   return { id };
 }
@@ -160,7 +161,9 @@ function savePlated(p, kind) {
    Читающий метод для блока «Ранее использовавшийся транспорт» (ЭТАП 4).
    Сортировка: последняя использованная, затем самая частая. */
 function driverCombos(p) {
+  const cid = cidOf(p);
   if (!str(p.driver_id)) throw new AppError('Не указан водитель.');
+  getOwned('drivers', p.driver_id, cid, 'Водитель не найден.');
   const combos = db.prepare(`
     SELECT tc.carrier_id, tc.truck_id, tc.trailer_id, tc.last_used, tc.uses,
            cr.name AS carrier_name,
@@ -170,9 +173,9 @@ function driverCombos(p) {
     LEFT JOIN carriers cr ON cr.id = tc.carrier_id
     LEFT JOIN vehicles v  ON v.id  = tc.truck_id
     LEFT JOIN trailers tr ON tr.id = tc.trailer_id
-    WHERE tc.driver_id = ?
+    WHERE tc.driver_id = ? AND tc.company_id = ?
     ORDER BY tc.last_used DESC, tc.uses DESC
-    LIMIT 20`).all(p.driver_id);
+    LIMIT 20`).all(p.driver_id, cid);
   return { combos };
 }
 
@@ -194,7 +197,7 @@ function snapshotText(part, rec) {
   return rec.plate; // vehicles и trailers: текст рейса = госномер (как было принято в UI)
 }
 
-function resolveTripFleet(fields, prev) {
+function resolveTripFleet(fields, prev, cid) {
   const out = {};
   FLEET_PARTS.forEach(part => {
     const idGiven = fields && (part.id in fields);
@@ -204,11 +207,11 @@ function resolveTripFleet(fields, prev) {
       if (v) {
         if (prev && prev[part.id] === v) { /* без изменений: архив не мешает открыть старый рейс */ }
         else {
-          const rec = db.prepare('SELECT * FROM ' + part.table + ' WHERE id = ?').get(v);
+          const rec = db.prepare('SELECT * FROM ' + part.table + ' WHERE id = ? AND company_id = ?').get(v, cid);
           if (!rec) throw new AppError(part.label + ' не найден в справочнике.');
           if (rec.state === 'archived') throw new AppError(part.label + ' «' + snapshotText(part, rec) + '» в архиве и недоступен для выбора.');
         }
-        const rec2 = db.prepare('SELECT * FROM ' + part.table + ' WHERE id = ?').get(v);
+        const rec2 = db.prepare('SELECT * FROM ' + part.table + ' WHERE id = ? AND company_id = ?').get(v, cid);
         out[part.id] = v;
         out[part.text] = rec2 ? snapshotText(part, rec2) : '';
       } else {
@@ -226,11 +229,11 @@ function resolveTripFleet(fields, prev) {
 /* Запоминание комбинации при сохранении рейса (не черновика). */
 function recordCombo(t) {
   if (!t || !t.driver_id || t.status === 'Черновик') return;
-  db.prepare(`INSERT INTO trip_combos (driver_id, carrier_id, truck_id, trailer_id, last_used, uses)
-    VALUES (?, ?, ?, ?, ?, 1)
+  db.prepare(`INSERT INTO trip_combos (driver_id, carrier_id, truck_id, trailer_id, last_used, uses, company_id)
+    VALUES (?, ?, ?, ?, ?, 1, ?)
     ON CONFLICT(driver_id, carrier_id, truck_id, trailer_id)
     DO UPDATE SET last_used = excluded.last_used, uses = uses + 1`)
-    .run(t.driver_id, t.carrier_id || '', t.truck_id || '', t.trailer_id || '', t.updated_at || nowStr());
+    .run(t.driver_id, t.carrier_id || '', t.truck_id || '', t.trailer_id || '', t.updated_at || nowStr(), t.company_id || '');
 }
 
 module.exports = { saveDriver, saveCarrier, saveVehicle, saveTrailer, driverCombos, resolveTripFleet, recordCombo };

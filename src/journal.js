@@ -6,12 +6,13 @@ const { LABELS, EDITABLE } = require('./constants');
 const { newId } = require('./util');
 const { nowStr } = require('./dates');
 
-/* Автор действий: на этапе без авторизации берётся из .env (APP_ACTOR). */
-let ACTOR_ = null;
-const actor = () => {
-  if (ACTOR_ === null) ACTOR_ = (process.env.APP_ACTOR || '').trim() || 'владелец';
-  return ACTOR_;
-};
+/* Контекст текущего запроса (multi-tenant): server.js перед КАЖДЫМ вызовом метода выставляет
+   company_id и имя пользователя из сессии. Хендлеры синхронные — интерливинга нет. */
+let CTX_ = { cid: null, actor: null };
+const setContext = (cid, actorName) => { CTX_ = { cid: cid || null, actor: actorName || null }; };
+
+/* Автор действий: из сессии; fallback — .env (APP_ACTOR) для старых записей/скриптов. */
+const actor = () => CTX_.actor || (process.env.APP_ACTOR || '').trim() || 'владелец';
 
 const cut = v => { const t = (v === undefined || v === null) ? '' : String(v); return t.length > 300 ? t.slice(0, 297) + '…' : t; };
 
@@ -26,8 +27,8 @@ const fmtDate = d => d ? d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0,
 function log(entity, entityId, tripId, action, changes) {
   const at = nowStr(), who = actor();
   const list = (changes && changes.length) ? changes : [{ field: '', old: '', nw: '' }];
-  const ins = db.prepare('INSERT INTO journal (id, at, actor, entity, entity_id, trip_id, action, field, old_value, new_value) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-  list.forEach(c => ins.run(newId(), at, who, entity, entityId, tripId || '', action, cut(c.field), cut(c.old), cut(c.nw)));
+  const ins = db.prepare('INSERT INTO journal (id, at, actor, entity, entity_id, trip_id, action, field, old_value, new_value, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  list.forEach(c => ins.run(newId(), at, who, entity, entityId, tripId || '', action, cut(c.field), cut(c.old), cut(c.nw), CTX_.cid || ''));
 }
 
 function nameOf(key, v) {
@@ -56,8 +57,10 @@ function diffObj(prev, next, labels) {
 }
 
 function addHistory(tripId, from, to, source) {
-  db.prepare('INSERT INTO trip_history (id, trip_id, from_status, to_status, source, at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(newId(), tripId, from, to, source || 'ручной', nowStr());
+  // company_id берём из самого рейса (не из контекста) — история принадлежит рейсу
+  const t = db.prepare('SELECT company_id FROM trips WHERE id = ?').get(tripId);
+  db.prepare('INSERT INTO trip_history (id, trip_id, from_status, to_status, source, at, company_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(newId(), tripId, from, to, source || 'ручной', nowStr(), (t && t.company_id) || CTX_.cid || '');
 }
 
-module.exports = { actor, log, nameOf, diffTrip, diffObj, addHistory, fmtMoney, fmtDate, cut };
+module.exports = { setContext, actor, log, nameOf, diffTrip, diffObj, addHistory, fmtMoney, fmtDate, cut };

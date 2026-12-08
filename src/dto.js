@@ -1,12 +1,21 @@
 'use strict';
-/* ============================== DTO и списки для клиента (перенос из Code.gs) ============================== */
+/* ============================== DTO и списки для клиента (перенос из Code.gs) ==============================
+   SaaS этап 2: все выборки строго внутри компании (cid из сессии). */
 
 const { db, kvGet } = require('../db');
 const { round2 } = require('./util');
 const { makeWorkdayFns, addDays } = require('./dates');
 const { AppError } = require('./apperror');
 
-const workfns = makeWorkdayFns(kvGet);
+/* Рабочие дни/праздники — ПОКОМПАННО (ключ kv 'HOLIDAYS:<cid>', fallback на legacy 'HOLIDAYS'). */
+const WF_ = {};
+function workfnsFor(cid) {
+  if (!WF_[cid || '']) {
+    const key = (cid && kvGet('HOLIDAYS:' + cid) !== null) ? 'HOLIDAYS:' + cid : 'HOLIDAYS';
+    WF_[cid || ''] = makeWorkdayFns(kvGet, key);
+  }
+  return WF_[cid || ''];
+}
 
 const docsState = t => {
   if (t.docs_delivered_date) return 'Доставлены клиенту';
@@ -16,10 +25,10 @@ const docsState = t => {
 
 /* Срок оплаты = дата получения документов от перевозчика + отсрочка клиента
    (календарные или рабочие дни — по настройке клиента). */
-function dueDate(t, c) {
+function dueDate(t, c, cid) {
   if (!(t.docs_received_date && c)) return '';
   const n = Number(c.deferral_days) || 0;
-  return c.deferral_type === 'working' ? workfns.addWorkDays(t.docs_received_date, n) : addDays(t.docs_received_date, n);
+  return c.deferral_type === 'working' ? workfnsFor(cid).addWorkDays(t.docs_received_date, n) : addDays(t.docs_received_date, n);
 }
 
 function tripDto(t, ctx) {
@@ -33,7 +42,7 @@ function tripDto(t, ctx) {
   o.paid = paid;
   o.balance = round2((Number(t.tariff) || 0) - paid);
   o.docs_state = docsState(t);
-  o.due_date = dueDate(t, c);
+  o.due_date = dueDate(t, c, ctx.cid);
   o.locked = t.status === 'Оплачен';
   o.rev = Number(t.rev) || 0;
   return o;
@@ -57,7 +66,7 @@ function taskDto(x, tnum) {
 function tasksList(ctx) {
   const tnum = {};
   ctx.trips.forEach(t => { tnum[t.id] = t; });
-  return db.prepare('SELECT * FROM tasks').all()
+  return db.prepare('SELECT * FROM tasks WHERE company_id = ?').all(ctx.cid)
     .filter(x => !x.trip_id || ctx.live[x.trip_id])
     .map(x => taskDto(x, tnum));
 }
@@ -71,17 +80,20 @@ function trashList(ctx) {
 
 const safeJson_ = s => { try { return JSON.parse(s); } catch (e) { return {}; } };
 
-const filtersList = () => db.prepare('SELECT * FROM filters').all()
+const filtersList = cid => db.prepare('SELECT * FROM filters WHERE company_id = ?').all(cid || '')
   .map(f => ({ id: f.id, name: f.name, params: safeJson_(f.params) }));
 
-function findTrip(id) {
-  const t = db.prepare("SELECT * FROM trips WHERE id = ? AND deleted_at = ''").get(id);
+/* Рейс ищется ТОЛЬКО внутри компании (cid обязателен): чужой id неотличим от несуществующего. */
+function findTrip(id, cid) {
+  if (!cid) throw new AppError('Требуется вход.', null, 'auth');
+  const t = db.prepare("SELECT * FROM trips WHERE id = ? AND deleted_at = '' AND company_id = ?").get(id, cid);
   if (!t) throw new AppError('Рейс не найден (возможно, удалён или в корзине).');
   return t;
 }
 
-function findAnyTrip(id) {
-  return db.prepare('SELECT * FROM trips WHERE id = ?').get(id) || null;
+function findAnyTrip(id, cid) {
+  if (!cid) throw new AppError('Требуется вход.', null, 'auth');
+  return db.prepare('SELECT * FROM trips WHERE id = ? AND company_id = ?').get(id, cid) || null;
 }
 
 /* ---- справочники водителей и транспорта (ЭТАП 3) ---- */
@@ -94,13 +106,13 @@ const carrierDto = c => ({ id: c.id, name: c.name, inn: c.inn, contacts: c.conta
 const vehicleDto = v => ({ id: v.id, plate: v.plate, brand: v.brand, note: v.note, state: v.state });
 const trailerDto = r => ({ id: r.id, plate: r.plate, type: r.type, note: r.note, state: r.state });
 
-const driversList  = () => db.prepare('SELECT * FROM drivers  ORDER BY last, first').all().map(driverDto);
-const carriersList = () => db.prepare('SELECT * FROM carriers ORDER BY name').all().map(carrierDto);
-const vehiclesList = () => db.prepare('SELECT * FROM vehicles ORDER BY plate').all().map(vehicleDto);
-const trailersList = () => db.prepare('SELECT * FROM trailers ORDER BY plate').all().map(trailerDto);
+const driversList  = cid => db.prepare('SELECT * FROM drivers  WHERE company_id = ? ORDER BY last, first').all(cid || '').map(driverDto);
+const carriersList = cid => db.prepare('SELECT * FROM carriers WHERE company_id = ? ORDER BY name').all(cid || '').map(carrierDto);
+const vehiclesList = cid => db.prepare('SELECT * FROM vehicles WHERE company_id = ? ORDER BY plate').all(cid || '').map(vehicleDto);
+const trailersList = cid => db.prepare('SELECT * FROM trailers WHERE company_id = ? ORDER BY plate').all(cid || '').map(trailerDto);
 
 module.exports = {
-  docsState, dueDate, tripDto, clientDto, logistDto, payDto, histDto, taskDto,
+  docsState, dueDate, workfnsFor, tripDto, clientDto, logistDto, payDto, histDto, taskDto,
   tasksList, trashList, filtersList, findTrip, findAnyTrip,
   driverDto, carrierDto, vehicleDto, trailerDto,
   driversList, carriersList, vehiclesList, trailersList

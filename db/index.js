@@ -98,9 +98,11 @@ CREATE TABLE IF NOT EXISTS trip_history (
 CREATE INDEX IF NOT EXISTS idx_history_trip ON trip_history(trip_id);
 
 CREATE TABLE IF NOT EXISTS plans (
-  period TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL DEFAULT '',
+  period TEXT NOT NULL,
   plan_count INTEGER NOT NULL DEFAULT 0,
-  plan_sum REAL NOT NULL DEFAULT 0
+  plan_sum REAL NOT NULL DEFAULT 0,
+  PRIMARY KEY (company_id, period)
 );
 
 CREATE TABLE IF NOT EXISTS filters (
@@ -307,7 +309,8 @@ CREATE TABLE IF NOT EXISTS trip_combos (
 );
 CREATE TABLE IF NOT EXISTS cities (
   id TEXT PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE
+  name TEXT NOT NULL,
+  company_id TEXT NOT NULL DEFAULT ''
 );
 `);
 
@@ -322,10 +325,37 @@ CREATE TABLE IF NOT EXISTS cities (
 
 /* Запуск SaaS-миграции после того, как все таблицы созданы. */
 ensureTenantColumns();
+
+/* Перестройка cities: уникальность имени — внутри компании (было глобальное UNIQUE(name)). */
+(function rebuildCities() {
+  const t = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cities'").get();
+  if (!t || t.sql.indexOf('UNIQUE') < 0) {
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS uq_cities_co_name ON cities(company_id, name)');
+    return;
+  }
+  db.exec('ALTER TABLE cities RENAME TO cities_old');
+  db.exec("CREATE TABLE cities (id TEXT PRIMARY KEY, name TEXT NOT NULL, company_id TEXT NOT NULL DEFAULT '')");
+  db.exec('INSERT INTO cities (id, name, company_id) SELECT id, name, company_id FROM cities_old');
+  db.exec('DROP TABLE cities_old');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS uq_cities_co_name ON cities(company_id, name)');
+})();
+
+/* Перестройка plans: ключ «период» — внутри компании (был глобальный PK по period). */
+(function rebuildPlans() {
+  const t = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'plans'").get();
+  if (!t) return;
+  const pk = db.prepare('PRAGMA table_info(plans)').all().filter(c => c.pk > 0).map(c => c.name).sort().join(',');
+  if (pk === 'company_id,period') return;
+  db.exec('ALTER TABLE plans RENAME TO plans_old');
+  db.exec("CREATE TABLE plans (company_id TEXT NOT NULL DEFAULT '', period TEXT NOT NULL, plan_count INTEGER NOT NULL DEFAULT 0, plan_sum REAL NOT NULL DEFAULT 0, PRIMARY KEY (company_id, period))");
+  db.exec('INSERT INTO plans (company_id, period, plan_count, plan_sum) SELECT company_id, period, plan_count, plan_sum FROM plans_old');
+  db.exec('DROP TABLE plans_old');
+})();
+
 const tenantMigrated = migrateToTenant();
-if (tenantMigrated) {
+if (tenantMigrated && tenantMigrated.backup) {
   console.log('RUTEMO: данные привязаны к Компании №1 (' + tenantMigrated.companyId + ')'
-    + (tenantMigrated.backup ? ', резервная копия: data/' + tenantMigrated.backup : ''));
+    + ', резервная копия: data/' + tenantMigrated.backup);
 }
 
 /* ============================== kv-хелперы (аналог PropertiesService) ============================== */
@@ -339,6 +369,17 @@ const kvSet = (key, value) => {
   db.prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
     .run(key, String(value === undefined || value === null ? '' : value));
 };
+
+/* Настройки и праздники (kv) становятся покомпанными: если есть старые общие,
+   копируем их Компании №1 (один раз, без удаления старых ключей). */
+(function copyLegacyKv() {
+  const c = db.prepare('SELECT id FROM companies ORDER BY created_at LIMIT 1').get();
+  if (!c) return;
+  [['SETTINGS', 'SETTINGS:' + c.id], ['HOLIDAYS', 'HOLIDAYS:' + c.id]].forEach(pair => {
+    const legacy = kvGet(pair[0]);
+    if (legacy !== null && kvGet(pair[1]) === null) kvSet(pair[1], legacy);
+  });
+})();
 
 /* Обёртка транзакции (аналог db.transaction в better-sqlite3). */
 const tx = fn => {

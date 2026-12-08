@@ -1,7 +1,7 @@
 /*
- * Единый справочник городов погрузки и выгрузки.
+ * Единый справочник городов погрузки и выгрузки — У КАЖДОЙ КОМПАНИИ СВОЙ (SaaS этап 2).
  * Наполняется автоматически: при сохранении рейса его города (отправления и назначения)
- * добавляются в справочник, если их там ещё нет. Дубликаты исключаются на уровне БД (UNIQUE).
+ * добавляются в справочник компании, если их там ещё нет. Дубликаты исключаются на уровне БД (UNIQUE).
  */
 const { db } = require('../../db');
 const { str, newId } = require('../util');
@@ -12,21 +12,23 @@ function normCity(s) {
     .map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
 }
 
-/** Весь справочник (отсортированный список названий). */
-function citiesList() {
-  return db.prepare('SELECT name FROM cities ORDER BY name').all().map(r => r.name);
+/** Справочник компании (отсортированный список названий). Принимает и cid (внутренние вызовы),
+ *  и payload запроса (API): компания берётся ТОЛЬКО из сессии (_companyId), никогда из тела запроса. */
+function citiesList(arg) {
+  const cid = (arg && typeof arg === 'object') ? (arg._companyId || '') : (arg || '');
+  return db.prepare('SELECT name FROM cities WHERE company_id = ? ORDER BY name').all(cid).map(r => r.name);
 }
 
-/** Добавить города рейса в справочник. Сравнение без учёта регистра — в JS,
+/** Добавить города рейса в справочник компании. Сравнение без учёта регистра — в JS,
  *  т.к. LOWER() в SQLite не обрабатывает кириллицу. */
-function upsertCities(t) {
+function upsertCities(t, cid) {
   const have = {};
-  citiesList().forEach(n => { have[n.toLowerCase()] = true; });
-  const ins = db.prepare('INSERT INTO cities (id, name) VALUES (?, ?)');
+  citiesList(cid).forEach(n => { have[n.toLowerCase()] = true; });
+  const ins = db.prepare('INSERT INTO cities (id, name, company_id) VALUES (?, ?, ?)');
   [t.from_city, t.to_city].forEach(v => {
     const name = normCity(v);
     const key = name.toLowerCase();
-    if (name && !have[key]) { ins.run(newId(), name); have[key] = true; }
+    if (name && !have[key]) { ins.run(newId(), name, cid || ''); have[key] = true; }
   });
 }
 

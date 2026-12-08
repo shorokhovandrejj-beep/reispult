@@ -1,5 +1,6 @@
 'use strict';
-/* ============================== Дельты и bootstrap (аналог delta_, bootstrap_, getTrip_) ============================== */
+/* ============================== Дельты и bootstrap (аналог delta_, bootstrap_, getTrip_) ==============================
+   SaaS этап 2: все срезы строго внутри компании (cid из сессии). */
 
 const { db } = require('../../db');
 const { STATUSES, CATEGORIES, LABELS } = require('../constants');
@@ -12,10 +13,11 @@ const { getSettings, getLastUi } = require('../settings');
 const { citiesList } = require('./cities');
 const { todayStr } = require('../dates');
 const { AppError } = require('../apperror');
+const { cidOf } = require('../tenant');
 
 /* Собирает только изменившиеся данные для клиента (см. applyDelta в Index.html). */
-function delta(sp) {
-  const ctx = loadCtx(), d = {}, ids = (sp.trips || []).slice();
+function delta(sp, cid) {
+  const ctx = loadCtx(cid), d = {}, ids = (sp.trips || []).slice();
   if (sp.clientTrips) ctx.trips.forEach(t => { if (t.client_id === sp.clientTrips) ids.push(t.id); });
   if (sp.logistTrips) ctx.trips.forEach(t => { if (t.logist_id === sp.logistTrips) ids.push(t.id); });
   if (ids.length) {
@@ -33,25 +35,27 @@ function delta(sp) {
   if (sp.history) {
     d.history = {};
     (sp.trips || []).forEach(i => { d.history[i] = []; });
-    db.prepare('SELECT * FROM trip_history').all().forEach(h => { if (own[h.trip_id]) d.history[h.trip_id].push(histDto(h)); });
+    db.prepare('SELECT * FROM trip_history WHERE company_id = ?').all(cid)
+      .forEach(h => { if (own[h.trip_id]) d.history[h.trip_id].push(histDto(h)); });
   }
   if (sp.remove) d.removeTrips = sp.remove;
   if (sp.tasks) d.tasks = tasksList(ctx);
   if (sp.trash) d.trash = trashList(ctx);
   if (sp.clients) d.clients = ctx.clients.map(clientDto);
   if (sp.logists) d.logists = ctx.logists.map(logistDto);
-  if (sp.drivers) d.drivers = driversList();
-  if (sp.carriers) d.carriers = carriersList();
-  if (sp.vehicles) d.vehicles = vehiclesList();
-  if (sp.trailers) d.trailers = trailersList();
-  if (sp.filters) d.filters = filtersList();
-  if (sp.cities) d.cities = citiesList();
+  if (sp.drivers) d.drivers = driversList(cid);
+  if (sp.carriers) d.carriers = carriersList(cid);
+  if (sp.vehicles) d.vehicles = vehiclesList(cid);
+  if (sp.trailers) d.trailers = trailersList(cid);
+  if (sp.filters) d.filters = filtersList(cid);
+  if (sp.cities) d.cities = citiesList(cid);
   return d;
 }
 
 /* Полный снапшот при входе. Правила переходов — единый источник истины на сервере. */
-function bootstrap() {
-  const ctx = loadCtx();
+function bootstrap(p) {
+  const cid = cidOf(p);
+  const ctx = loadCtx(cid);
   const lastUi = getLastUi();
   const trans = {}, reqMap = {};
   STATUSES.forEach(st => {
@@ -64,29 +68,30 @@ function bootstrap() {
   return {
     today: todayStr(), labels: LABELS, statuses: STATUSES, categories: CATEGORIES,
     trips: ctx.trips.map(t => tripDto(t, ctx)), trash: trashList(ctx),
-    clients: ctx.clients.map(clientDto), logists: ctx.logists.map(logistDto), filters: filtersList(),
-    drivers: driversList(), carriers: carriersList(), vehicles: vehiclesList(), trailers: trailersList(),
-    cities: citiesList(),
+    clients: ctx.clients.map(clientDto), logists: ctx.logists.map(logistDto), filters: filtersList(cid),
+    drivers: driversList(cid), carriers: carriersList(cid), vehicles: vehiclesList(cid), trailers: trailersList(cid),
+    cities: citiesList(cid),
     payments: ctx.payments.map(payDto),
-    history: db.prepare('SELECT * FROM trip_history').all().filter(h => ctx.live[h.trip_id]).map(histDto),
+    history: db.prepare('SELECT * FROM trip_history WHERE company_id = ?').all(cid).filter(h => ctx.live[h.trip_id]).map(histDto),
     tasks: tasksList(ctx), trans, reqMap,
-    settings: getSettings(), lastUi
+    settings: getSettings(cid), lastUi
   };
 }
 
 /* Карточка рейса: сам рейс + платежи + история статусов + доступные переходы. */
 function getTrip(p) {
-  const ctx = loadCtx();
-  const t = findTrip(p.id);
+  const cid = cidOf(p);
+  const ctx = loadCtx(cid);
+  const t = findTrip(p.id, cid);
   return {
     trip: tripDto(t, ctx),
     payments: ctx.payments.filter(x => x.trip_id === t.id).map(x => ({ id: x.id, amount: x.amount, date: x.date }))
       .sort((a, b) => (a.date < b.date ? -1 : 1)),
-    history: db.prepare('SELECT * FROM trip_history WHERE trip_id = ?').all(t.id)
+    history: db.prepare('SELECT * FROM trip_history WHERE trip_id = ? AND company_id = ?').all(t.id, cid)
       .map(h => ({ from: h.from_status, to: h.to_status, source: h.source, at: h.at }))
       .sort((a, b) => (a.at < b.at ? 1 : -1)),
     transitions: allowedTargets(t.status)
   };
 }
 
-module.exports = { delta, bootstrap, getTrip, AppError };
+module.exports = { delta, bootstrap, getTrip };

@@ -7,6 +7,7 @@ const { round2, str, newId, EMAIL_RE } = require('../util');
 const { nowStr, safeJson, resetHolidaysCache } = require('../dates');
 const { log, diffObj } = require('../journal');
 const { getSettings, getLastUi } = require('../settings');
+const { cidOf, getOwned } = require('../tenant');
 
 /* ---- клиенты (аналог saveClient_) ---- */
 function saveClient(p) {
@@ -24,8 +25,7 @@ function saveClient(p) {
   const rec = { name: name, inn: inn, emails: emails.join(';'), deferral_days: days, deferral_type: dtype, state: state };
   const CL = { name: 'Название', inn: 'ИНН', emails: 'Email', deferral_days: 'Отсрочка (дней)', deferral_type: 'Тип дней отсрочки', state: 'Статус' };
   if (p.id) {
-    const c = db.prepare('SELECT * FROM clients WHERE id = ?').get(p.id);
-    if (!c) throw new AppError('Клиент не найден.');
+    const c = getOwned('clients', p.id, cidOf(p), 'Клиент не найден.');
     const next = Object.assign({}, c, rec);
     db.prepare('UPDATE clients SET name = ?, inn = ?, emails = ?, deferral_days = ?, deferral_type = ?, state = ? WHERE id = ?')
       .run(next.name, next.inn, next.emails, next.deferral_days, next.deferral_type, next.state, c.id);
@@ -34,8 +34,8 @@ function saveClient(p) {
     return { id: c.id };
   }
   const id = newId();
-  db.prepare('INSERT INTO clients (id, name, inn, emails, deferral_days, deferral_type, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, rec.name, rec.inn, rec.emails, rec.deferral_days, rec.deferral_type, rec.state, nowStr());
+  db.prepare('INSERT INTO clients (id, name, inn, emails, deferral_days, deferral_type, state, created_at, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, rec.name, rec.inn, rec.emails, rec.deferral_days, rec.deferral_type, rec.state, nowStr(), cidOf(p));
   log('Клиент', id, '', 'создание', [{ field: 'Клиент', old: '', nw: rec.name }]);
   return { id: id };
 }
@@ -48,8 +48,7 @@ function saveLogist(p) {
   const rec = { name: name, phone: phone, email: email, state: p.state === 'archived' ? 'archived' : 'active' };
   const LL = { name: 'ФИО', phone: 'Телефон', email: 'Email', state: 'Статус' };
   if (p.id) {
-    const l = db.prepare('SELECT * FROM logists WHERE id = ?').get(p.id);
-    if (!l) throw new AppError('Логист не найден.');
+    const l = getOwned('logists', p.id, cidOf(p), 'Логист не найден.');
     const next = Object.assign({}, l, rec);
     db.prepare('UPDATE logists SET name = ?, phone = ?, email = ?, state = ? WHERE id = ?')
       .run(next.name, next.phone, next.email, next.state, l.id);
@@ -58,27 +57,28 @@ function saveLogist(p) {
     return { id: l.id };
   }
   const id = newId();
-  db.prepare('INSERT INTO logists (id, name, phone, email, state) VALUES (?, ?, ?, ?, ?)')
-    .run(id, rec.name, rec.phone, rec.email, rec.state);
+  db.prepare('INSERT INTO logists (id, name, phone, email, state, company_id) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, rec.name, rec.phone, rec.email, rec.state, cidOf(p));
   log('Логист', id, '', 'создание', [{ field: 'Логист', old: '', nw: rec.name }]);
   return { id: id };
 }
 
 /* ---- наборы фильтров (аналог saveFilter_ / deleteFilter_) ---- */
 function saveFilter(p) {
+  const cid = cidOf(p);
   const name = str(p.name);
   if (!name) throw new AppError('Укажите название набора фильтров.');
   const params = JSON.stringify(p.params || {});
-  const ex = db.prepare('SELECT * FROM filters').all().filter(f => f.name.toLowerCase() === name.toLowerCase())[0];
+  const ex = db.prepare('SELECT * FROM filters WHERE company_id = ?').all(cid).filter(f => f.name.toLowerCase() === name.toLowerCase())[0];
   if (ex) { db.prepare('UPDATE filters SET params = ? WHERE id = ?').run(params, ex.id); return { id: ex.id }; }
   const id = newId();
-  db.prepare('INSERT INTO filters (id, name, params) VALUES (?, ?, ?)').run(id, name, params);
+  db.prepare('INSERT INTO filters (id, name, params, company_id) VALUES (?, ?, ?, ?)').run(id, name, params, cid);
   return { id: id };
 }
 
 function deleteFilter(p) {
-  const ex = db.prepare('SELECT * FROM filters WHERE id = ?').get(p.id);
-  if (ex) db.prepare('DELETE FROM filters WHERE id = ?').run(ex.id);
+  const ex = getOwned('filters', p.id, cidOf(p), 'Набор фильтров не найден.');
+  db.prepare('DELETE FROM filters WHERE id = ?').run(ex.id);
   return { id: p.id };
 }
 
@@ -104,24 +104,27 @@ function planRec(p) {
   return { period: period, plan_count: cnt, plan_sum: round2(sum) };
 }
 
-function upsertPlan(rec) {
-  const ex = db.prepare('SELECT period FROM plans WHERE period = ?').get(rec.period);
-  if (ex) db.prepare('UPDATE plans SET plan_count = ?, plan_sum = ? WHERE period = ?').run(rec.plan_count, rec.plan_sum, rec.period);
-  else db.prepare('INSERT INTO plans (period, plan_count, plan_sum) VALUES (?, ?, ?)').run(rec.period, rec.plan_count, rec.plan_sum);
+/* Планы — отдельно у каждой компании (PK компании в таблице plans). */
+function upsertPlan(rec, cid) {
+  const ex = db.prepare('SELECT period FROM plans WHERE period = ? AND company_id = ?').get(rec.period, cid);
+  if (ex) db.prepare('UPDATE plans SET plan_count = ?, plan_sum = ? WHERE period = ? AND company_id = ?').run(rec.plan_count, rec.plan_sum, rec.period, cid);
+  else db.prepare('INSERT INTO plans (company_id, period, plan_count, plan_sum) VALUES (?, ?, ?, ?)').run(cid, rec.period, rec.plan_count, rec.plan_sum);
 }
 
-function savePlan(p) { const rec = planRec(p); upsertPlan(rec); return rec; }
+function savePlan(p) { const cid = cidOf(p); const rec = planRec(p); upsertPlan(rec, cid); return rec; }
 
 function savePlans(p) {
+  const cid = cidOf(p);
   const items = Array.isArray(p.items) ? p.items : [];
   if (items.length > 60) throw new AppError('Слишком много строк плана.');
   const recs = items.map(planRec);
-  tx(() => recs.forEach(upsertPlan));
+  tx(() => recs.forEach(r => upsertPlan(r, cid)));
   return { count: recs.length };
 }
 
 /* ---- настройки и праздники (аналог saveSettings_; триггеры GAS не переносятся) ---- */
 function saveSettings(p) {
+  const cid = cidOf(p);
   const time = str(p.summaryTime) || '06:40', email = str(p.summaryEmail);
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new AppError('Время указывается в формате ЧЧ:ММ.');
   if (email && !EMAIL_RE.test(email)) throw new AppError('Некорректный email для сводки.');
@@ -140,11 +143,11 @@ function saveSettings(p) {
   };
   const hol = { off: dates(p.holidays && p.holidays.off), on: dates(p.holidays && p.holidays.on) };
   const settings = { backupOn: !!p.backupOn, summaryOn: !!p.summaryOn, summaryEmail: email, summaryTime: time, summarySkipOff: p.summarySkipOff !== false, signature: sig };
-  kvSet('SETTINGS', JSON.stringify(settings));
-  kvSet('HOLIDAYS', JSON.stringify(hol));
+  kvSet('SETTINGS:' + cid, JSON.stringify(settings));
+  kvSet('HOLIDAYS:' + cid, JSON.stringify(hol));
   resetHolidaysCache();
   log('Настройки', '', '', 'изменение', []);
-  const out = getSettings();
+  const out = getSettings(cid);
   return out;
 }
 

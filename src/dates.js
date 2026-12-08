@@ -50,19 +50,22 @@ const safeJson = (s, fallback) => { try { return JSON.parse(s); } catch (e) { re
    Праздники лежат в kv (HOLIDAYS), формат {"off":["yyyy-MM-dd"],"on":["yyyy-MM-dd"]}.
    kvGet передаётся параметром, чтобы избежать циклической зависимости с db. */
 
-let HOL_ = null;
-const resetHolidaysCache = () => { HOL_ = null; };
+/* Кэш праздников ПОКОМПАННЫЙ (multi-tenant): HOL_[key] — распарсенный набор для ключа kv.
+   resetHolidaysCache() сбрасывает весь кэш (вызывается при сохранении настроек компании). */
+let HOL_ = {};
+const resetHolidaysCache = () => { HOL_ = {}; };
 
-const makeWorkdayFns = kvGet => {
+const makeWorkdayFns = (kvGet, key) => {
+  const k = key || 'HOLIDAYS';
   const isWorkDay = ds => {
-    if (!HOL_) {
-      const raw = safeJson(kvGet('HOLIDAYS') || '{}');
-      HOL_ = { off: {}, on: {} };
-      (raw.off || []).forEach(d => { HOL_.off[d] = true; });
-      (raw.on || []).forEach(d => { HOL_.on[d] = true; });
+    if (!HOL_[k]) {
+      const raw = safeJson(kvGet(k) || '{}');
+      HOL_[k] = { off: {}, on: {} };
+      (raw.off || []).forEach(d => { HOL_[k].off[d] = true; });
+      (raw.on || []).forEach(d => { HOL_[k].on[d] = true; });
     }
-    if (HOL_.on[ds]) return true;
-    if (HOL_.off[ds]) return false;
+    if (HOL_[k].on[ds]) return true;
+    if (HOL_[k].off[ds]) return false;
     const w = new Date(ds + 'T00:00:00Z').getUTCDay();
     return w !== 0 && w !== 6;
   };

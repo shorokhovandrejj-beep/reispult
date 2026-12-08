@@ -19,6 +19,7 @@ const cities = require('./src/api/cities');
 const auth = require('./src/api/auth');
 const { delta } = require('./src/api/read');
 const { AppError } = require('./src/apperror');
+const journal = require('./src/journal');
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
@@ -121,9 +122,20 @@ app.post('/api', (req, res) => {
     const token = parseCookies(req)[COOKIE_NAME] || '';
     const sess = token ? auth.verifySession(token) : null;
     if (!def.pub && !sess) throw new AppError('Требуется вход.', null, 'auth');
+    /* --- замок 2 (SaaS этап 2): клиенту запрещено передавать служебные _ключи — вырезаем; ---
+       --- затем сервер САМ инжектирует контекст компании/пользователя ИЗ СЕССИИ.           --- */
     const p = Object.assign({}, payload || {});
-    if (sess) { p._token = token; p._ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(); }
+    Object.keys(p).forEach(k => { if (k.charAt(0) === '_') delete p[k]; });
+    if (sess) {
+      p._token = token;
+      p._ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+      p._companyId = sess.user.company_id;
+      p._userId = sess.user.id;
+      p._role = sess.user.role;
+      journal.setContext(sess.user.company_id, sess.user.fio || sess.user.email);
+    }
     if (def.fn === auth.authLogin) p._ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    const cid = sess ? sess.user.company_id : null;
     let data;
     if (def.write) {
       const key = requestId ? method + ':' + requestId : null;
@@ -132,7 +144,7 @@ app.post('/api', (req, res) => {
       } else {
         data = def.fn(p) || null;
         if (key) reqCache.set(key, { at: Date.now(), data });
-        if (data && def.delta) data = Object.assign({}, data, { delta: delta(def.delta(payload || {}, data)) });
+        if (data && def.delta) data = Object.assign({}, data, { delta: delta(def.delta(payload || {}, data), cid) });
       }
     } else {
       data = def.fn(p) || null;

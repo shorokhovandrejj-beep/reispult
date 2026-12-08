@@ -8,12 +8,11 @@ const path = require('path');
 const { db, kvGet, kvSet } = require('../../db');
 const { AppError } = require('../apperror');
 const { round2, str, EMAIL_RE } = require('../util');
-const { todayStr, nowStr, addDays, endOfMonth, shiftMonth, makeWorkdayFns } = require('../dates');
+const { todayStr, nowStr, addDays, endOfMonth, shiftMonth } = require('../dates');
 const { loadCtx } = require('../ctx');
-const { dueDate } = require('../dto');
+const { dueDate, workfnsFor } = require('../dto');
 const { getSettings } = require('../settings');
-
-const workfns = makeWorkdayFns(kvGet);
+const { cidOf } = require('../tenant');
 const pad = n => (n < 10 ? '0' : '') + n;
 const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
 const agg = (arr, sumFn) => { let sum = 0; arr.forEach(x => { sum += sumFn(x); }); return { count: arr.length, sum: round2(sum), ids: arr.map(x => x.t.id) }; };
@@ -25,15 +24,15 @@ function openRecv(ctx, today) {
     if (t.status === 'Черновик' || t.status === 'Оплачен') return;
     const paid = ctx.paid[t.id] || 0, bal = round2((Number(t.tariff) || 0) - paid);
     if (bal <= 0) return;
-    const c = ctx.cm[t.client_id], due = dueDate(t, c);
+    const c = ctx.cm[t.client_id], due = dueDate(t, c, ctx.cid);
     open.push({ t: t, c: c, paid: paid, bal: bal, due: due, over: due ? daysBetween(due, today) : null });
   });
   return open;
 }
 
 /* ============================== ФИН. КОНТРОЛЬ ============================== */
-function finance() {
-  const ctx = loadCtx(), today = todayStr(), ym = today.slice(0, 7);
+function finance(p) {
+  const ctx = loadCtx(cidOf(p)), today = todayStr(), ym = today.slice(0, 7);
   const open = openRecv(ctx, today);
   const bal = x => x.bal;
   const overdue = open.filter(x => x.over !== null && x.over > 0);
@@ -91,9 +90,10 @@ function factOf(trips, ym, cut) {
 }
 
 function monthStats(ctx, ym, today, plans) {
+  const wf = workfnsFor(ctx.cid);
   const end = endOfMonth(ym), cut = today < end ? today : end;
   const fact = factOf(ctx.trips, ym, cut);
-  const total = workfns.workDays(ym), elapsed = workfns.workDays(ym, cut), remaining = total - elapsed;
+  const total = wf.workDays(ym), elapsed = wf.workDays(ym, cut), remaining = total - elapsed;
   const pipeline = { count: 0, sum: 0 };
   ctx.trips.forEach(t => {
     if (t.status !== 'Черновик' && t.load_date && t.load_date.slice(0, 7) === ym && t.load_date > cut) { pipeline.count++; pipeline.sum += Number(t.tariff) || 0; }
@@ -130,7 +130,7 @@ function receivables(ctx, today) {
     if (t.status === 'Черновик' || t.status === 'Оплачен') return;
     const bal = round2((Number(t.tariff) || 0) - (ctx.paid[t.id] || 0));
     if (bal <= 0) return;
-    const c = ctx.cm[t.client_id], due = dueDate(t, c), isOver = !!due && due < today;
+    const c = ctx.cm[t.client_id], due = dueDate(t, c, ctx.cid), isOver = !!due && due < today;
     const key = t.client_id || '—';
     const row = byClient[key] = byClient[key] || { client: c ? c.name : '—', odz: 0, pdz: 0, trips: 0 };
     row.odz += bal; row.trips++; odz += bal;
@@ -142,10 +142,11 @@ function receivables(ctx, today) {
 }
 
 /* ============================== ДАШБОРД ============================== */
-function dashboard() {
-  const ctx = loadCtx(), today = todayStr();
-  const plans = db.prepare('SELECT * FROM plans').all();
-  const hist = db.prepare('SELECT * FROM trip_history').all();
+function dashboard(p) {
+  const cid = cidOf(p);
+  const ctx = loadCtx(cid), today = todayStr();
+  const plans = db.prepare('SELECT * FROM plans WHERE company_id = ?').all(cid);
+  const hist = db.prepare('SELECT * FROM trip_history WHERE company_id = ?').all(cid);
   const ids = fn => ctx.trips.filter(fn).map(t => t.id);
   const processedIds = {};
   hist.forEach(h => { if (h.from_status === 'Черновик' && h.at.slice(0, 10) === today) processedIds[h.trip_id] = true; });
@@ -158,7 +159,7 @@ function dashboard() {
     needDocs: ids(t => t.status === 'Оформлен' && (!t.assignment_no || !t.etrn_no))
   };
   const ar = receivables(ctx, today);
-  const openTasks = db.prepare('SELECT * FROM tasks').all().filter(x => x.status !== 'done' && (!x.trip_id || ctx.live[x.trip_id]));
+  const openTasks = db.prepare('SELECT * FROM tasks WHERE company_id = ?').all(cid).filter(x => x.status !== 'done' && (!x.trip_id || ctx.live[x.trip_id]));
   const tasks = { open: openTasks.length, today: openTasks.filter(x => x.due_date === today).length, overdue: openTasks.filter(x => x.due_date && x.due_date < today).length };
   return { today: today, tasks: tasks, tiles: tiles, month: monthStats(ctx, today.slice(0, 7), today, plans),
     ar: { odz: ar.odz, pdz: ar.pdz, percent: ar.percent, overdueIds: ar.overdueIds } };
@@ -189,7 +190,7 @@ function slices(ctx, ym, period, today) {
   };
   let from = r.start;
   if (period === 'all') from = sel.reduce((m, t) => (!m || t.load_date < m ? t.load_date : m), '') || r.end;
-  const work = sel.length ? workfns.countWork(from, r.end) : 0;
+  const work = sel.length ? workfnsFor(ctx.cid).countWork(from, r.end) : 0;
   const clients = group(t => t.client_id, t => (ctx.cm[t.client_id] ? ctx.cm[t.client_id].name : '—')).sort((a, b) => b.sum - a.sum).slice(0, 10);
   const logists = group(t => t.category === 'Собственный' ? '__own' : (t.logist_id || '__none'),
     t => t.category === 'Собственный' ? 'Собственный транспорт' : (ctx.lm[t.logist_id] ? ctx.lm[t.logist_id].name : 'Не назначен'))
@@ -229,8 +230,8 @@ function discipline(ctx, today) {
 }
 
 function analytics(p) {
-  const ctx = loadCtx(), today = todayStr();
-  const plans = db.prepare('SELECT * FROM plans').all();
+  const ctx = loadCtx(cidOf(p)), today = todayStr();
+  const plans = db.prepare('SELECT * FROM plans WHERE company_id = ?').all(ctx.cid);
   const ym = /^\d{4}-\d{2}$/.test(str(p.ym)) ? p.ym : today.slice(0, 7);
   const period = ['month', '3m', '12m', 'all'].indexOf(p.period) >= 0 ? p.period : 'month';
   const year = [], y0 = ym.slice(0, 4);
@@ -261,17 +262,19 @@ function logDto(x, nums) {
 }
 
 function tripLog(p) {
+  const cid = cidOf(p);
   const nums = {};
-  db.prepare("SELECT id, number FROM trips").all().forEach(t => { nums[t.id] = t.number; });
-  return db.prepare('SELECT * FROM journal WHERE trip_id = ? ORDER BY at DESC, rowid DESC LIMIT 300').all(p.id).map(x => logDto(x, nums));
+  db.prepare("SELECT id, number FROM trips WHERE company_id = ?").all(cid).forEach(t => { nums[t.id] = t.number; });
+  return db.prepare('SELECT * FROM journal WHERE trip_id = ? AND company_id = ? ORDER BY at DESC, rowid DESC LIMIT 300').all(p.id, cid).map(x => logDto(x, nums));
 }
 
 function journal(p) {
+  const cid = cidOf(p);
   const nums = {};
-  db.prepare("SELECT id, number FROM trips").all().forEach(t => { nums[t.id] = t.number; });
+  db.prepare("SELECT id, number FROM trips WHERE company_id = ?").all(cid).forEach(t => { nums[t.id] = t.number; });
   const q = str(p.q).toLowerCase(), limit = Math.min(Number(p.limit) || 200, 500);
   const out = [];
-  const all = db.prepare('SELECT * FROM journal ORDER BY at DESC, rowid DESC').all();
+  const all = db.prepare('SELECT * FROM journal WHERE company_id = ? ORDER BY at DESC, rowid DESC').all(cid);
   for (let i = 0; i < all.length && out.length < limit; i++) {
     const d = logDto(all[i], nums);
     if (q && [d.entity, d.action, d.field, d.old, d.nw, d.actor, d.number ? '№' + d.number : ''].join(' ').toLowerCase().indexOf(q) < 0) continue;
@@ -288,7 +291,7 @@ const fmtMoney = n => {
 const fmtDate = d => d ? d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4) : '';
 
 /* ---- Общий механизм письма-напоминания (используется «Напоминанием» по клиенту и «По неоплаченным») ---- */
-function reminderText(items, today) {
+function reminderText(items, today, cid) {
   let total = 0;
   const lines = items.map((x, i) => {
     total += x.bal;
@@ -297,7 +300,7 @@ function reminderText(items, today) {
     return (i + 1) + '. Рейс №' + t.number + ', ' + t.from_city + ' → ' + t.to_city + ', погрузка ' + fmtDate(t.load_date) +
       (t.invoice_no ? ', счёт ' + t.invoice_no : '') + ': ' + due + ', к оплате ' + fmtMoney(x.bal);
   });
-  const sig = getSettings().signature || 'С уважением,';
+  const sig = getSettings(cid).signature || 'С уважением,';
   const body = 'Добрый день!\n\nНаправляем сведения о неоплаченных рейсах по состоянию на ' + fmtDate(today) + ':\n\n' + lines.join('\n') +
     '\n\nИтого к оплате: ' + fmtMoney(total) + '.\n\nПросим произвести оплату в ближайшее время. Если платёж уже отправлен, пожалуйста, пришлите платёжное поручение — мы сверим данные.\n\n' + sig;
   return { body: body, total: round2(total) };
@@ -306,7 +309,8 @@ const reminderMail = (c, txt) => ({ to: c.emails ? c.emails.split(';').filter(Bo
   subject: 'Напоминание об оплате · ' + c.name + ' · ' + fmtMoney(txt.total), body: txt.body });
 
 function reminder(p) {
-  const ctx = loadCtx(), today = todayStr();
+  const cid = cidOf(p);
+  const ctx = loadCtx(cid), today = todayStr();
   const c = ctx.cm[p.client_id];
   if (!c) throw new AppError('Клиент не найден.');
   const open = openRecv(ctx, today).filter(x => x.t.client_id === c.id);
@@ -314,14 +318,15 @@ function reminder(p) {
   if (p.trip_id) { const one = open.filter(x => x.t.id === p.trip_id)[0]; if (one && items.indexOf(one) < 0) items.push(one); }
   if (!items.length) throw new AppError('У клиента «' + c.name + '» нет просроченных рейсов с неоплаченным остатком.');
   items.sort((a, b) => (b.over || 0) - (a.over || 0));
-  const txt = reminderText(items, today);
+  const txt = reminderText(items, today, cid);
   const mail = reminderMail(c, txt);
   return { client: c.name, to: mail.to, subject: mail.subject, body: mail.body, total: txt.total, count: items.length };
 }
 
 /* ---- «По неоплаченным»: все неоплаченные рейсы, сгруппированные по клиентам ---- */
-function unpaidDigest() {
-  const ctx = loadCtx(), today = todayStr();
+function unpaidDigest(p) {
+  const cid = cidOf(p);
+  const ctx = loadCtx(cid), today = todayStr();
   const by = new Map();
   openRecv(ctx, today).forEach(x => {
     if (!by.has(x.t.client_id)) by.set(x.t.client_id, { c: x.c, items: [] });
@@ -330,7 +335,7 @@ function unpaidDigest() {
   const clients = [];
   by.forEach(({ c, items }) => {
     items.sort((a, b) => (b.over || 0) - (a.over || 0));
-    const txt = reminderText(items, today), mail = reminderMail(c, txt);
+    const txt = reminderText(items, today, cid), mail = reminderMail(c, txt);
     clients.push({ client_id: c.id, client: c.name, to: mail.to, subject: mail.subject, body: mail.body,
       total: txt.total, count: items.length, overdue: items.filter(x => x.over !== null && x.over > 0).length });
   });
@@ -341,10 +346,10 @@ function unpaidDigest() {
 /* ============================== УТРЕННЯЯ СВОДКА ============================== */
 const hx = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-function buildSummary() {
-  const ctx = loadCtx(), today = todayStr();
+function buildSummary(cid) {
+  const ctx = loadCtx(cid), today = todayStr();
   const loads = ctx.trips.filter(t => t.load_date === today).sort((a, b) => (a.load_time || '') < (b.load_time || '') ? -1 : 1);
-  const tasks = db.prepare('SELECT * FROM tasks').all().filter(x => x.status !== 'done' && x.due_date && x.due_date <= today && (!x.trip_id || ctx.live[x.trip_id]))
+  const tasks = db.prepare('SELECT * FROM tasks WHERE company_id = ?').all(cid).filter(x => x.status !== 'done' && x.due_date && x.due_date <= today && (!x.trip_id || ctx.live[x.trip_id]))
     .sort((a, b) => a.due_date < b.due_date ? -1 : 1);
   const num = {};
   ctx.trips.forEach(t => { num[t.id] = t.number; });
@@ -377,11 +382,11 @@ function buildSummary() {
 }
 
 /* Предпросмотр сводки (дополнительный read-метод для проверки без почты). */
-function summaryPreview() { return buildSummary(); }
+function summaryPreview(p) { return buildSummary(cidOf(p)); }
 
 /* Отправка письма: на локальном этапе SMTP не настроен, отправка появится на выделенном сервере. */
 function sendSummaryNow(p) {
-  const to = str(p.email) || getSettings().summaryEmail;
+  const to = str(p.email) || getSettings(cidOf(p)).summaryEmail;
   if (!to || !EMAIL_RE.test(to)) throw new AppError('Укажите корректный email для сводки.');
   throw new AppError('Отправка писем будет включена после переноса на сервер (нужен SMTP). Содержимое сводки можно проверить методом summaryPreview.');
 }
