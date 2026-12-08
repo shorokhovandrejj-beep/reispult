@@ -209,9 +209,19 @@ const PORT = Number(process.env.PORT) || 3000;
    (можно открыть с телефона и тестировать мобильную версию).
    При необходимости закрыть только для своего ПК: APP_HOST=127.0.0.1 в .env. */
 const HOST = process.env.APP_HOST || '0.0.0.0';
+/* Понятное сообщение, если порт занят (обычно — уже запущена другая копия RUTEMO) */
 app.listen(PORT, HOST, () => {
   console.log('RUTEMO: http://localhost:' + PORT);
   const nets = os.networkInterfaces();
   Object.values(nets).flat().filter(n => n && n.family === 'IPv4' && !n.internal).forEach(n =>
     console.log('RUTEMO с телефона (тот же Wi-Fi): http://' + n.address + ':' + PORT));
+}).on('error', e => {
+  if (e && e.code === 'EADDRINUSE') {
+    console.error('\nНе удалось запустить RUTEMO: порт ' + PORT + ' уже занят.');
+    console.error('Почти всегда это значит, что RUTEMO уже работает — просто откройте в браузере http://localhost:' + PORT + '.');
+    console.error('Если нужно перезапустить: закройте старое окно сервера (или в Диспетчере задач завершите задачу "Node.js"), затем снова npm start.');
+    console.error('Если порт занят другой программой — укажите свободный порт в файле .env строкой PORT=3001.');
+    process.exit(1);
+  }
+  throw e;
 });
