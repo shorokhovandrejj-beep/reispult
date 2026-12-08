@@ -233,6 +233,8 @@ table{border-collapse:collapse;width:100%}
 /* ====== Диспетчерская ====== */
 .list{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--line);background:var(--surface)}
 .fbar{padding:10px 14px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.jbar{grid-template-columns:minmax(180px,2fr) minmax(130px,1fr) minmax(130px,1fr) minmax(130px,1fr) auto;align-items:center}
+.jbar select{width:100%;height:var(--h)}
 .frow{display:flex;gap:8px;align-items:center}
 .frow .q{flex:1}
 .fp{display:grid;gap:8px;padding:10px;background:var(--fill);border:1px solid var(--line2);border-radius:var(--rc)}
@@ -475,6 +477,8 @@ button.arow:hover{background:var(--fill)}
   .fs{width:100%;flex:1 1 100%}
   .hide-m{display:none!important}.show-m{display:flex}
   .fbar{padding:10px 12px}
+  .jbar{grid-template-columns:1fr 1fr}
+  .jbar .jsearch{grid-column:1/-1}
   .qf{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.qf::-webkit-scrollbar{display:none}
   .qb{height:32px;font-size:13px;flex:none}
   .twrap{overflow:auto}
@@ -572,6 +576,7 @@ button.arow:hover{background:var(--fill)}
     <button data-v="fin">Фин. контроль</button>
     <button data-v="an">Аналитика</button>
     <button data-v="dir">Справочник</button>
+    <button data-v="journal">Журнал</button>
     <button data-v="set">Настройки</button>
   </nav>
   <div class="todaycnt" id="todayCnt" title="Рейсы, вышедшие из черновика сегодня"></div>
@@ -606,6 +611,7 @@ button.arow:hover{background:var(--fill)}
 <section class="view" id="v-fin" hidden></section>
 <section class="view" id="v-an" hidden></section>
 <section class="view" id="v-dir" hidden></section>
+<section class="view" id="v-journal" hidden></section>
 <section class="view" id="v-set" hidden></section>
 
 <nav class="bnav" id="bnav" aria-label="Основная навигация">
@@ -952,8 +958,8 @@ function cliHint(id) {
 }
 
 /* ============ Навигация ============ */
-const VIEWS = ['dash', 'disp', 'docs', 'pay', 'cal', 'tasks', 'fin', 'an', 'dir', 'set'];
-const MORE_VIEWS = ['docs', 'pay', 'cal', 'fin', 'an', 'dir', 'set'];
+const VIEWS = ['dash', 'disp', 'docs', 'pay', 'cal', 'tasks', 'fin', 'an', 'dir', 'journal', 'set'];
+const MORE_VIEWS = ['docs', 'pay', 'cal', 'fin', 'an', 'dir', 'journal', 'set'];
 function go(v) {
   S.view = v;
   $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -968,11 +974,12 @@ function go(v) {
   if (v === 'fin') loadFin();
   if (v === 'an') loadAn();
   if (v === 'dir') renderDir();
+  if (v === 'journal') renderJournal();
   if (v === 'set') { S.setDraft = null; renderSet(); } // при входе всегда показываем сохранённые настройки
 }
 function moreSheet() {
   /* SaaS этап 3: разделы скрываются, если у роли нет соответствующего права */
-  const all = [['docs', 'Документооборот', 'trips_view'], ['pay', 'Контроль оплаты', 'finance_view'], ['cal', 'Календарь погрузок', 'trips_view'], ['fin', 'Фин. контроль', 'finance_view'], ['an', 'Аналитика', 'finance_view'], ['dir', 'Справочник', 'trips_view'], ['set', 'Настройки', null]];
+  const all = [['docs', 'Документооборот', 'trips_view'], ['pay', 'Контроль оплаты', 'finance_view'], ['cal', 'Календарь погрузок', 'trips_view'], ['fin', 'Фин. контроль', 'finance_view'], ['an', 'Аналитика', 'finance_view'], ['dir', 'Справочник', 'trips_view'], ['journal', 'Журнал действий', 'journal_view'], ['set', 'Настройки', null]];
   const items = all.filter(i => !i[2] || can(i[2]));
   const el = modal({ title: 'Разделы', body: items.map(i => '<button class="sheetbtn" data-go="' + i[0] + '">' + i[1] + '</button>').join('') + (items.length ? '' : '<div class="note">Доступных разделов нет.</div>'), actions: [{ label: 'Закрыть', close: true }] });
   el.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { closeModal(); go(b.dataset.go); } });
@@ -2709,7 +2716,7 @@ $('#v-set').addEventListener('click', async e => {
     rfHolidays(y).forEach(d => { if (D.holidays.off.indexOf(d) < 0) D.holidays.off.push(d); D.holidays.on = D.holidays.on.filter(x => x !== d); });
     D.holidays.off.sort(); renderSet(); toast('Праздники ' + y + ' добавлены — не забудьте сохранить', 'ok'); return;
   }
-  if (b.id === 'jOpen') { journalModal(); return; }
+  if (b.id === 'jOpen') { go('journal'); return; }
   if (b.id === 'sTest') {
     const r = await api('sendSummaryNow', { email: $('#sEm').value.trim() });
     toast(r.ok ? 'Пробное письмо отправлено на ' + r.data.to : r.error, r.ok ? 'ok' : 'err2'); renderSet(); return;
@@ -2730,18 +2737,61 @@ $('#v-set').addEventListener('click', async e => {
   }
 });
 
-/* Журнал изменений */
-function journalModal() {
-  const el = modal({ title: 'Журнал изменений', xl: true, body: '<input id="jq" type="search" placeholder="Поиск: действие, поле, значение, №рейса, автор" style="margin-bottom:10px"><div id="jBox" style="min-height:120px"><div class="empty">Загрузка…</div></div>',
-    actions: [{ label: 'Закрыть', cls: 'primary', close: true }] });
-  const load = async () => {
-    const r = await api('journal', { q: $('#jq', el).value, limit: 200 });
-    const box = $('#jBox', el); if (!box) return;
-    box.innerHTML = r.ok ? logListHtml(r.data, true) : '<div class="err">' + esc(r.error) + '</div>';
-  };
-  let t; $('#jq', el).addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
-  el.addEventListener('click', e => { const a = e.target.closest('[data-ot]'); if (a) { e.preventDefault(); closeModal(); openTrip(a.dataset.ot); } });
-  load();
+/* ============ Журнал действий — отдельный раздел (SaaS ЭТАП 7) ============ */
+function renderJournal() {
+  if (!S.jState) S.jState = { q: '', entity: '', actor: '', days: 0, limit: 200 };
+  const j = S.jState, v = $('#v-journal');
+  const daysOpts = [[0, 'Период: за всё время'], [7, 'Период: 7 дней'], [30, 'Период: 30 дней']]
+    .map(x => '<option value="' + x[0] + '"' + (Number(j.days) === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('');
+  v.innerHTML = '<div class="list">'
+    + '<div class="fbar jbar">'
+    + '<input id="jlQ" class="jsearch" type="search" placeholder="Поиск: действие, поле, значение, № рейса, автор" value="' + esc(j.q) + '">'
+    + '<select id="jlEntity"></select><select id="jlActor"></select>'
+    + '<select id="jlDays">' + daysOpts + '</select>'
+    + '<button class="btn" id="jlCsv" title="Скачать журнал в CSV — файл открывается в Excel">Скачать CSV</button>'
+    + '</div>'
+    + '<div id="jList"><div class="empty">Загрузка…</div></div>'
+    + '<div class="cnt" id="jCnt"></div>'
+    + '<div style="padding:10px 14px"><button class="btn" id="jlMore" hidden>Показать ещё</button></div>'
+    + '</div>';
+  const sQ = $('#jlQ', v), sE = $('#jlEntity', v), sA = $('#jlActor', v), sD = $('#jlDays', v);
+  let t;
+  sQ.addEventListener('input', () => { j.q = sQ.value; clearTimeout(t); t = setTimeout(jLoad, 250); });
+  sE.addEventListener('change', () => { j.entity = sE.value; jLoad(); });
+  sA.addEventListener('change', () => { j.actor = sA.value; jLoad(); });
+  sD.addEventListener('change', () => { j.days = Number(sD.value); jLoad(); });
+  $('#jlCsv', v).addEventListener('click', jCsv);
+  $('#jlMore', v).addEventListener('click', () => { j.limit += 200; jLoad(); });
+  /* onclick (не addEventListener) — раздел перерисовывается при каждом входе, чтобы не копить слушатели */
+  v.onclick = e => { const a = e.target.closest('[data-ot]'); if (a) { e.preventDefault(); openTrip(a.dataset.ot); } };
+  jLoad();
+}
+function jFillSel(sel, vals, ph, want) {
+  const s = $(sel); if (!s) return;
+  const cur = want || s.value;
+  s.innerHTML = '<option value="">' + ph + '</option>' + vals.map(x => '<option' + (x === cur ? ' selected' : '') + '>' + esc(x) + '</option>').join('');
+}
+async function jLoad() {
+  const j = S.jState, box = $('#jList'); if (!box) return;
+  const r = await api('journal', { q: j.q, entity: j.entity, actor: j.actor, days: j.days, limit: j.limit });
+  if (!r.ok) { box.innerHTML = '<div class="err">' + esc(r.error) + '</div>'; return; }
+  S.jData = r.data;
+  jFillSel('#jlEntity', r.data.entities, 'Сущность: все', j.entity);
+  jFillSel('#jlActor', r.data.actors, 'Автор: все', j.actor);
+  box.innerHTML = logListHtml(r.data.rows, true);
+  const more = $('#jlMore'); if (more) more.hidden = r.data.rows.length < j.limit;
+  const cnt = $('#jCnt'); if (cnt) cnt.textContent = 'Показано ' + r.data.rows.length + ' из ' + r.data.total;
+}
+/* Выгрузка в CSV (BOM + ';' — открывается в Excel без настроек) */
+function jCsv() {
+  const rows = (S.jData && S.jData.rows) || [];
+  const q = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
+  const lines = rows.map(e => [fmtDT(e.at), e.actor, e.entity, e.action, e.field, e.old, e.nw, e.number ? '№' + e.number : ''].map(q).join(';'));
+  const blob = new Blob(['\ufeffДата;Автор;Сущность;Действие;Поле;Было;Стало;Рейс\n' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'journal_' + new Date().toISOString().slice(0, 10) + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
 }
 
 /* ============ Права (SaaS ЭТАП 3) ============ */
@@ -2750,7 +2800,7 @@ function journalModal() {
 function applyPerms() {
   const owner = !S.perms.length || S.perms === null;
   const ok = p => owner || can(p);
-  const NEED = { dash: 'finance_view', fin: 'finance_view', an: 'finance_view', pay: 'finance_view' };
+  const NEED = { dash: 'finance_view', fin: 'finance_view', an: 'finance_view', pay: 'finance_view', journal: 'journal_view' };
   $$('#nav button[data-v]').forEach(b => { const n = NEED[b.dataset.v]; if (n) b.hidden = !ok(n); });
   $$('#bnav button[data-b]').forEach(b => { const n = NEED[b.dataset.b]; if (n) b.hidden = !ok(n); });
   const nc = ok('trips_create');

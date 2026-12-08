@@ -13,6 +13,7 @@ const { loadCtx } = require('../ctx');
 const { dueDate, workfnsFor } = require('../dto');
 const { getSettings } = require('../settings');
 const { cidOf } = require('../tenant');
+const { log } = require('../journal');
 const pad = n => (n < 10 ? '0' : '') + n;
 const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
 const agg = (arr, sumFn) => { let sum = 0; arr.forEach(x => { sum += sumFn(x); }); return { count: arr.length, sum: round2(sum), ids: arr.map(x => x.t.id) }; };
@@ -268,19 +269,35 @@ function tripLog(p) {
   return db.prepare('SELECT * FROM journal WHERE trip_id = ? AND company_id = ? ORDER BY at DESC, rowid DESC LIMIT 300').all(p.id, cid).map(x => logDto(x, nums));
 }
 
+/* ЭТАП 7: журнал с фильтрами {q, entity, actor, days, limit} -> {rows, actors, entities, total}.
+   actors/entities — уникальные значения всей таблицы компании (для выпадающих фильтров),
+   rows — отфильтрованные записи (limit 100..1000), total — всего записей у компании. */
 function journal(p) {
   const cid = cidOf(p);
   const nums = {};
   db.prepare("SELECT id, number FROM trips WHERE company_id = ?").all(cid).forEach(t => { nums[t.id] = t.number; });
-  const q = str(p.q).toLowerCase(), limit = Math.min(Number(p.limit) || 200, 500);
-  const out = [];
+  const q = str(p.q).toLowerCase();
+  const entityF = str(p.entity), actorF = str(p.actor);
+  const days = Number(p.days) || 0;
+  const limit = Math.min(Math.max(Number(p.limit) || 200, 100), 1000);
   const all = db.prepare('SELECT * FROM journal WHERE company_id = ? ORDER BY at DESC, rowid DESC').all(cid);
-  for (let i = 0; i < all.length && out.length < limit; i++) {
+  const actors = {}, entities = {};
+  all.forEach(x => { if (x.actor) actors[x.actor] = 1; if (x.entity) entities[x.entity] = 1; });
+  const from = (function () {
+    if (days <= 0) return '';
+    const d = new Date(Date.now() - days * 86400000);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  })();
+  const out = [];
+  for (let i = 0; i < all.length; i++) {
     const d = logDto(all[i], nums);
+    if (from && d.at < from) break; /* ORDER BY at DESC — дальше только более старые */
+    if (entityF && d.entity !== entityF) continue;
+    if (actorF && d.actor !== actorF) continue;
     if (q && [d.entity, d.action, d.field, d.old, d.nw, d.actor, d.number ? '№' + d.number : ''].join(' ').toLowerCase().indexOf(q) < 0) continue;
-    out.push(d);
+    if (out.length < limit) out.push(d);
   }
-  return out;
+  return { rows: out, actors: Object.keys(actors).sort(), entities: Object.keys(entities).sort(), total: all.length };
 }
 
 /* ============================== НАПОМИНАНИЕ ОБ ОПЛАТЕ ============================== */
@@ -416,7 +433,11 @@ function backupCore() {
 }
 
 function backupNow() {
-  try { return backupCore(); } catch (e) {
+  try {
+    const info = backupCore();
+    log('Настройки', '', '', 'резервная копия', [{ field: 'Файл', old: '', nw: info.name || '' }]);
+    return info;
+  } catch (e) {
     throw (e instanceof AppError) ? e : new AppError('Не удалось создать копию: ' + (e && e.message ? e.message : e));
   }
 }

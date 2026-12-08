@@ -106,6 +106,13 @@ function authReset(p) {
   const r = db.prepare('SELECT * FROM password_resets WHERE token = ?').get(token);
   if (!r || r.used || r.expires_at <= nowStr()) throw new AppError('Ссылка недействительна или устарела. Запросите новую.');
   db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(hashPassword(pass), r.user_id);
+  /* ЭТАП 7: сброс пароля фиксируется в журнале */
+  const ur = db.prepare('SELECT company_id, email, fio FROM users WHERE id = ?').get(r.user_id);
+  if (ur) {
+    journal.setContext(ur.company_id, ur.fio || ur.email);
+    journal.log('Профиль', r.user_id, '', 'сброс пароля по ссылке', []);
+    journal.setContext(null, null);
+  }
   db.prepare('UPDATE password_resets SET used = 1 WHERE token = ?').run(token);
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(r.user_id); /* все старые входы аннулируются */
   return { ok: true };
@@ -212,6 +219,10 @@ function authLogin(p) {
     throw new AppError('Неверный email или пароль.', null, 'auth_bad');
   }
   db.prepare("DELETE FROM auth_attempts WHERE email = ? OR ip = ?").run(email, ip);
+  /* ЭТАП 7: вход в систему фиксируется в журнале (контекст вручную — это публичный метод без сессии) */
+  journal.setContext(u.company_id, u.fio || u.email);
+  journal.log('Профиль', u.id, '', 'вход в систему', []);
+  journal.setContext(null, null);
   return finishLogin(u.id, 'login');
 }
 
