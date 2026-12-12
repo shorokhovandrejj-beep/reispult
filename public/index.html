@@ -479,6 +479,16 @@ button.arow:hover{background:var(--fill)}
   .fbar{padding:10px 12px}
   .jbar{grid-template-columns:1fr 1fr}
   .jbar .jsearch{grid-column:1/-1}
+  .jbar .btn{grid-column:1/-1}
+  /* строки сотрудников и ролей: текст сверху, кнопки отдельной строкой */
+  .rrow{flex-wrap:wrap;row-gap:8px}
+  .rrow>span{width:100%;justify-content:flex-start}
+  /* длинные значения в строках «ключ — значение» переносятся на новую строку */
+  .kv{flex-wrap:wrap}
+  .kv b{text-align:left}
+  .panel{padding:12px}
+  /* широкие таблицы (должники, аналитика) — плавная прокрутка пальцем */
+  .tw,.twrap{-webkit-overflow-scrolling:touch}
   .qf{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.qf::-webkit-scrollbar{display:none}
   .qb{height:32px;font-size:13px;flex:none}
   .twrap{overflow:auto}
@@ -2520,7 +2530,7 @@ function renderSet() {
     const sum = i.lastSummary, bak = i.lastBackup;
     $('#sumInfo').className = 'statline' + (sum ? (sum.ok ? ' ok' : ' bad') : ''); $('#sumInfo').innerHTML = sum ? st(sum, o => 'Последняя отправка: ' + fmtDT(o.at) + ' → ' + esc(o.to)) : 'Писем ещё не было';
     $('#bakInfo').className = 'statline' + (bak ? (bak.ok ? ' ok' : ' bad') : ''); $('#bakInfo').innerHTML = bak ? st(bak, o => 'Последняя копия: ' + fmtDT(o.at) + (o.name ? ' · ' + esc(o.name) : '') + (o.url ? ' · <a href="' + esc(o.url) + '" target="_blank" rel="noopener">открыть</a>' : '')) : 'Копий ещё не было';
-    $('#autoInfo').innerHTML = i.triggers.ok ? 'сводка — <b>' + (i.triggers.summary ? 'включена' : 'выключена') + '</b>, копия — <b>' + (i.triggers.backup ? 'включена' : 'выключена') + '</b>' : '<span class="txt-bad">нет доступа к триггерам — запустите setup() в редакторе Apps Script и разрешите доступ</span>';
+    $('#autoInfo').innerHTML = i.triggers.ok ? 'сводка — <b>' + (i.triggers.summary ? 'включена' : 'выключена') + '</b>, копия — <b>' + (i.triggers.backup ? 'включена' : 'выключена') + '</b>' : '<span class="txt-bad">автозапуск недоступен — сводку и резервную копию можно сделать вручную кнопками выше</span>';
   });
 }
 /* SaaS этап 5: личный кабинет (карточка компании + аккаунт + смена пароля) */
