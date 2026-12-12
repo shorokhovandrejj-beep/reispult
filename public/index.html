@@ -781,7 +781,7 @@ function ask(text, ok, danger) {
   return new Promise(res => modal({ title: 'Подтвердите действие', body: '<p style="margin:2px 0;color:var(--text2)">' + text + '</p>', onCancel: () => res(false),
     actions: [{ label: 'Отмена', close: true, fn: () => res(false) }, { label: ok || 'Да', cls: danger ? 'danger' : 'primary', close: true, fn: () => res(true) }] }));
 }
-/** Копирование в буфер обмена (работает и внутри окна Google Apps Script); запасной вариант — окно с готовым текстом. */
+/** Копирование в буфер обмена; запасной вариант — окно с готовым текстом. */
 function copyText(text) {
   return new Promise(res => {
     try {
