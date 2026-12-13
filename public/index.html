@@ -300,11 +300,21 @@ body.card-dock #card{left:auto;right:0;top:0;transform:none;width:min(600px,100v
 .hist time{white-space:nowrap;font-variant-numeric:tabular-nums;min-width:104px}
 .hist b{color:var(--ink);font-weight:600}
 .loglist{display:grid}
-.logrow{display:grid;grid-template-columns:104px 1fr;gap:12px;padding:8px 0;border-bottom:1px solid var(--line2);font-size:12.5px}
+.logrow{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:9px 0;border-bottom:1px solid var(--line2);font-size:12.5px;align-items:start}
 .logrow:last-child{border-bottom:0}
-.logrow time{color:var(--muted);font-variant-numeric:tabular-nums}
-.logrow .v{color:var(--muted)}
-.logrow s{opacity:.7}
+.logrow time{color:var(--muted);font-variant-numeric:tabular-nums;padding-top:2px}
+.logrow s{opacity:.65}
+.logrow .lhead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.logrow .lbody{margin-top:3px;color:var(--text2)}
+.logrow .actor{margin-left:auto;color:var(--muted);font-size:11.5px;white-space:nowrap}
+.lbadge{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11px;font-weight:600;line-height:17px;white-space:nowrap}
+.lb-create{background:#e2f5e8;color:#1c6b38}
+.lb-edit{background:#e7effc;color:#1d5fc2}
+.lb-status{background:#fcf1de;color:#8a5a12}
+.lb-del{background:#fde9e7;color:#b3261e}
+.lb-sys{background:var(--fill);color:var(--muted)}
+.lchip{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11px;line-height:17px;background:var(--fill);color:var(--muted);white-space:nowrap}
+.ltrip{font-weight:600;white-space:nowrap}
 
 /* ====== Сегменты, задачи ====== */
 .seg{display:inline-flex;background:#fff;border:1px solid var(--ctl);border-radius:var(--rc);padding:2px;gap:2px;flex-wrap:wrap}
@@ -1471,13 +1481,24 @@ function renderCardTasks() {
 
 /* ============ Журнал: отображение ============ */
 const fmtLogVal = (f, v) => { if (v === '' || v == null) return '—'; if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return fmtDate(v); if (f === 'Тариф' && !isNaN(Number(v))) return money(Number(v)); return v; };
+/* Цвет ярлыка действия — по ключевым словам названия действия (зелёный — создание, синий — изменение, оранжевый — статус, красный — удаление, серый — системное) */
+function logBadge(action) {
+  const a = String(action || '').toLowerCase();
+  if (/удал|отмен|корзин/.test(a)) return 'lb-del';
+  if (/статус|выполнена|возвращена|блокир|активен|оплачен/.test(a)) return 'lb-status';
+  if (/создан|добавлен|принял|восстанов/.test(a)) return 'lb-create';
+  if (/вход|сброс|парол|резерв|регистр/.test(a)) return 'lb-sys';
+  return 'lb-edit';
+}
 function logLine(e, showTrip) {
-  let t = '<b>' + esc(cap(e.action)) + '</b>';
-  if (showTrip && e.number) t += ' · <a href="#" data-ot="' + e.trip_id + '">№' + e.number + '</a>';
-  if (e.entity && e.entity !== 'Рейс' && e.entity !== 'Платёж') t += ' · ' + esc(e.entity);
-  if (e.field) { t += ' · ' + esc(e.field) + ': '; if (e.old !== '') t += '<s>' + esc(fmtLogVal(e.field, e.old)) + '</s> → '; t += '<b>' + esc(fmtLogVal(e.field, e.nw)) + '</b>'; }
-  else if (e.nw) t += ' · ' + esc(e.nw);
-  return t;
+  let h = '<span class="lbadge ' + logBadge(e.action) + '">' + esc(cap(e.action)) + '</span>'
+    + (e.entity ? ' <span class="lchip">' + esc(e.entity) + '</span>' : '');
+  if (showTrip && e.number) h += ' <a href="#" class="ltrip" data-ot="' + e.trip_id + '">№' + e.number + '</a>';
+  if (e.actor) h += '<span class="actor">' + esc(e.actor) + '</span>';
+  let b = '';
+  if (e.field) { b = esc(e.field) + ': '; if (e.old !== '') b += '<s>' + esc(fmtLogVal(e.field, e.old)) + '</s> → '; b += '<b>' + esc(fmtLogVal(e.field, e.nw)) + '</b>'; }
+  else if (e.nw) b = esc(e.nw);
+  return '<div class="lhead">' + h + '</div>' + (b ? '<div class="lbody">' + b + '</div>' : '');
 }
 const logListHtml = (list, showTrip) => list.length ? '<div class="loglist">' + list.map(e => '<div class="logrow"><time>' + fmtDT(e.at) + '</time><div>' + logLine(e, showTrip) + ' <span class="v">· ' + esc(e.actor) + '</span></div></div>').join('') + '</div>' : '<div class="note">Записей пока нет.</div>';
 async function loadTripLog() {
