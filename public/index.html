@@ -299,10 +299,11 @@ body.card-dock #card{left:auto;right:0;top:0;transform:none;width:min(600px,100v
 .hist>div{display:flex;gap:12px;color:var(--muted)}
 .hist time{white-space:nowrap;font-variant-numeric:tabular-nums;min-width:104px}
 .hist b{color:var(--ink);font-weight:600}
-.loglist{display:grid}
-.logrow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--line2);font-size:12.5px;align-items:start;overflow-wrap:anywhere}
+.loglist{display:block}
+.logrow{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--line2);font-size:12.5px;align-items:flex-start;max-width:100%}
 .logrow:last-child{border-bottom:0}
-.logrow time{color:var(--muted);font-variant-numeric:tabular-nums;padding-top:2px;white-space:nowrap}
+.logrow > time{flex:0 0 auto;color:var(--muted);font-variant-numeric:tabular-nums;padding-top:2px;white-space:nowrap}
+.logrow > div{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
 .logrow s{opacity:.65}
 .logrow .lhead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .logrow .lbody{margin-top:3px;color:var(--text2)}
@@ -540,7 +541,7 @@ button.arow:hover{background:var(--fill)}
   .mcal .dots i.r{background:#c62828}
   .mcal .dots i.t{background:#2a4bb0}
   .arow{grid-template-columns:84px minmax(0,1fr) 108px}
-  .logrow{grid-template-columns:minmax(0,1fr)}
+  .logrow{flex-direction:column;gap:2px}
   .pghead h1{font-size:17px}
   .dcards{display:grid;gap:0;background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
   .dcards .dc3{padding:12px 14px;border-bottom:1px solid var(--line2);display:grid;gap:2px;background:#fff;text-align:left;border-left:0;border-right:0;border-top:0;font:inherit;color:inherit;width:100%}
@@ -2771,12 +2772,13 @@ $('#v-set').addEventListener('click', async e => {
 /* ============ Журнал действий — отдельный раздел (SaaS ЭТАП 7) ============ */
 function renderJournal() {
   if (!S.jState) S.jState = { q: '', entity: '', actor: '', days: 0, limit: 200 };
+  S.jState.q = ''; /* поиск сбрасывается при каждом входе в раздел — там не остаются чужие подставленные значения */
   const j = S.jState, v = $('#v-journal');
   const daysOpts = [[0, 'Период: за всё время'], [7, 'Период: 7 дней'], [30, 'Период: 30 дней']]
     .map(x => '<option value="' + x[0] + '"' + (Number(j.days) === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('');
   v.innerHTML = '<div class="list">'
     + '<div class="fbar jbar">'
-    + '<input id="jlQ" class="jsearch" type="search" placeholder="Поиск: действие, поле, значение, № рейса, автор" value="' + esc(j.q) + '">'
+    + '<input id="jlQ" class="jsearch" type="search" name="journal_search" autocomplete="off" spellcheck="false" readonly placeholder="Поиск: действие, поле, значение, № рейса, автор" value="' + esc(j.q) + '">'
     + '<select id="jlEntity"></select><select id="jlActor"></select>'
     + '<select id="jlDays">' + daysOpts + '</select>'
     + '<button class="btn" id="jlCsv" title="Скачать журнал в CSV — файл открывается в Excel">Скачать CSV</button>'
@@ -2787,6 +2789,10 @@ function renderJournal() {
     + '</div>';
   const sQ = $('#jlQ', v), sE = $('#jlEntity', v), sA = $('#jlActor', v), sD = $('#jlDays', v);
   let t;
+  /* защита от автозаполнения браузером: поле readonly до первого клика/фокуса */
+  const unro = () => { if (sQ.hasAttribute('readonly')) { sQ.value = j.q || ''; sQ.removeAttribute('readonly'); } };
+  sQ.addEventListener('pointerdown', unro);
+  sQ.addEventListener('focus', unro);
   sQ.addEventListener('input', () => { j.q = sQ.value; clearTimeout(t); t = setTimeout(jLoad, 250); });
   sE.addEventListener('change', () => { j.entity = sE.value; jLoad(); });
   sA.addEventListener('change', () => { j.actor = sA.value; jLoad(); });
