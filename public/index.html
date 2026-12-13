@@ -316,6 +316,17 @@ body.card-dock #card{left:auto;right:0;top:0;transform:none;width:min(600px,100v
 .lb-sys{background:var(--fill);color:var(--muted)}
 .lchip{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11px;line-height:17px;background:var(--fill);color:var(--muted);white-space:nowrap}
 .ltrip{font-weight:600;white-space:nowrap}
+/* Журнал как таблица: ровные колонки (компьютер) */
+.jtbl{min-width:0}
+.jhead,.jrow{display:grid;grid-template-columns:125px 108px minmax(100px,150px) minmax(0,1fr) minmax(120px,180px);gap:10px;align-items:start}
+.jhead{padding:6px 0;font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border-bottom:1px solid var(--line)}
+.jrow{padding:8px 0;border-bottom:1px solid var(--line2);font-size:12.5px}
+.jrow:last-child{border-bottom:0}
+.jrow time{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;padding-top:1px}
+.jrow .jobj{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;min-width:0}
+.jrow .jchg{min-width:0;overflow-wrap:anywhere}
+.jrow .jchg s{opacity:.65}
+.jrow .jact{color:var(--muted);font-size:11.5px;overflow-wrap:anywhere}
 
 /* ====== Сегменты, задачи ====== */
 .seg{display:inline-flex;background:#fff;border:1px solid var(--ctl);border-radius:var(--rc);padding:2px;gap:2px;flex-wrap:wrap}
@@ -542,6 +553,8 @@ button.arow:hover{background:var(--fill)}
   .mcal .dots i.t{background:#2a4bb0}
   .arow{grid-template-columns:84px minmax(0,1fr) 108px}
   .logrow{flex-direction:column;gap:2px}
+  .jhead{display:none}
+  .jrow{grid-template-columns:minmax(0,1fr);gap:3px}
   .pghead h1{font-size:17px}
   .dcards{display:grid;gap:0;background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
   .dcards .dc3{padding:12px 14px;border-bottom:1px solid var(--line2);display:grid;gap:2px;background:#fff;text-align:left;border-left:0;border-right:0;border-top:0;font:inherit;color:inherit;width:100%}
@@ -2815,9 +2828,21 @@ async function jLoad() {
   S.jData = r.data;
   jFillSel('#jlEntity', r.data.entities, 'Сущность: все', j.entity);
   jFillSel('#jlActor', r.data.actors, 'Автор: все', j.actor);
-  box.innerHTML = logListHtml(r.data.rows, true);
+  box.innerHTML = jTableHtml(r.data.rows);
   const more = $('#jlMore'); if (more) more.hidden = r.data.rows.length < j.limit;
   const cnt = $('#jCnt'); if (cnt) cnt.textContent = 'Показано ' + r.data.rows.length + ' из ' + r.data.total;
+}
+/* Таблица журнала: ровные колонки с шапкой; на мобильном каждая строка становится карточкой */
+function jTableHtml(rows) {
+  if (!rows.length) return '<div class="note" style="padding:14px">Записей пока нет.</div>';
+  const chg = e => { if (e.field) { let t = esc(e.field) + ': '; if (e.old !== '') t += '<s>' + esc(fmtLogVal(e.field, e.old)) + '</s> → '; return t + '<b>' + esc(fmtLogVal(e.field, e.nw)) + '</b>'; } return e.nw ? esc(e.nw) : ''; };
+  const row = e => '<div class="jrow"><time>' + fmtDT(e.at) + '</time>'
+    + '<span><span class="lbadge ' + logBadge(e.action) + '">' + esc(cap(e.action)) + '</span></span>'
+    + '<span class="jobj">' + (e.entity && e.entity !== 'Рейс' ? '<span class="lchip">' + esc(e.entity) + '</span> ' : '') + (e.number ? '<a href="#" class="ltrip" data-ot="' + e.trip_id + '">№' + e.number + '</a>' : '') + '</span>'
+    + '<span class="jchg">' + chg(e) + '</span>'
+    + '<span class="jact">' + esc(e.actor || '') + '</span></div>';
+  return '<div class="jtbl"><div class="jhead"><span>Время</span><span>Действие</span><span>Объект</span><span>Изменение</span><span>Автор</span></div>'
+    + rows.map(row).join('') + '</div>';
 }
 /* Выгрузка в CSV (BOM + ';' — открывается в Excel без настроек) */
 function jCsv() {
