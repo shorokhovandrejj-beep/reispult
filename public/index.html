@@ -300,13 +300,13 @@ body.card-dock #card{left:auto;right:0;top:0;transform:none;width:min(600px,100v
 .hist time{white-space:nowrap;font-variant-numeric:tabular-nums;min-width:104px}
 .hist b{color:var(--ink);font-weight:600}
 .loglist{display:grid}
-.logrow{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:9px 0;border-bottom:1px solid var(--line2);font-size:12.5px;align-items:start}
+.logrow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--line2);font-size:12.5px;align-items:start;overflow-wrap:anywhere}
 .logrow:last-child{border-bottom:0}
-.logrow time{color:var(--muted);font-variant-numeric:tabular-nums;padding-top:2px}
+.logrow time{color:var(--muted);font-variant-numeric:tabular-nums;padding-top:2px;white-space:nowrap}
 .logrow s{opacity:.65}
 .logrow .lhead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .logrow .lbody{margin-top:3px;color:var(--text2)}
-.logrow .actor{margin-left:auto;color:var(--muted);font-size:11.5px;white-space:nowrap}
+.logrow .actor{margin-left:auto;color:var(--muted);font-size:11.5px;max-width:100%;overflow-wrap:anywhere}
 .lbadge{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11px;font-weight:600;line-height:17px;white-space:nowrap}
 .lb-create{background:#e2f5e8;color:#1c6b38}
 .lb-edit{background:#e7effc;color:#1d5fc2}
@@ -540,7 +540,7 @@ button.arow:hover{background:var(--fill)}
   .mcal .dots i.r{background:#c62828}
   .mcal .dots i.t{background:#2a4bb0}
   .arow{grid-template-columns:84px minmax(0,1fr) 108px}
-  .logrow{grid-template-columns:1fr}
+  .logrow{grid-template-columns:minmax(0,1fr)}
   .pghead h1{font-size:17px}
   .dcards{display:grid;gap:0;background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
   .dcards .dc3{padding:12px 14px;border-bottom:1px solid var(--line2);display:grid;gap:2px;background:#fff;text-align:left;border-left:0;border-right:0;border-top:0;font:inherit;color:inherit;width:100%}
