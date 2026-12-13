@@ -70,7 +70,14 @@ svg.ic{display:block;flex:none}
 .accthead .avatar{width:46px;height:46px;font-size:17px;margin-bottom:5px;cursor:default}
 .accthead b{font-size:13.5px;color:var(--ink)}
 .accthead .note{font-size:11.5px}
+.acctdrop button{height:40px}
+.acctdrop .sep{height:1px;background:var(--line);margin:5px -6px}
 .acctdrop button.danger{color:#b3261e}
+/* Вкладки в окне «Настройки и профиль» (UI-шаг 3) */
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:-12px -18px 14px;padding:4px 12px 0;overflow-x:auto}
+.tab{border:0;background:none;border-bottom:2px solid transparent;padding:10px 14px;color:var(--text2);font-weight:500;white-space:nowrap;cursor:pointer}
+.tab:hover{color:var(--ink)}
+.tab.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
 
 /* ====== Кнопки и поля ====== */
 .btn{height:var(--h);display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--ctl);background:#fff;padding:0 12px;border-radius:var(--rc);font-weight:500;white-space:nowrap;color:var(--ink)}
@@ -641,7 +648,6 @@ button.arow:hover{background:var(--fill)}
         <button data-v="journal">Журнал</button>
       </div>
     </div>
-    <button data-v="set">Настройки</button>
   </nav>
   <button class="btn primary" id="newTrip">+ Новый рейс</button>
   <div class="acct" id="acct">
@@ -653,8 +659,8 @@ button.arow:hover{background:var(--fill)}
         <span class="note" id="acRole"></span>
         <span class="note" id="acComp"></span>
       </div>
-      <button type="button" data-act="profile">Мой профиль</button>
-      <button type="button" data-act="settings" id="acSet">Настройки</button>
+      <button type="button" data-act="profile" id="acProf">Настройки и профиль</button>
+      <div class="sep"></div>
       <button type="button" data-act="logout" class="danger">Выйти</button>
     </div>
   </div>
@@ -688,7 +694,6 @@ button.arow:hover{background:var(--fill)}
 <section class="view" id="v-an" hidden></section>
 <section class="view" id="v-dir" hidden></section>
 <section class="view" id="v-journal" hidden></section>
-<section class="view" id="v-set" hidden></section>
 
 <nav class="bnav" id="bnav" aria-label="Основная навигация">
   <button data-b="dash"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Главная</span></button>
@@ -1034,8 +1039,8 @@ function cliHint(id) {
 }
 
 /* ============ Навигация ============ */
-const VIEWS = ['dash', 'disp', 'docs', 'pay', 'cal', 'tasks', 'fin', 'an', 'dir', 'journal', 'set'];
-const MORE_VIEWS = ['docs', 'pay', 'cal', 'fin', 'an', 'dir', 'journal', 'set'];
+const VIEWS = ['dash', 'disp', 'docs', 'pay', 'cal', 'tasks', 'fin', 'an', 'dir', 'journal'];
+const MORE_VIEWS = ['docs', 'pay', 'cal', 'fin', 'an', 'dir', 'journal'];
 function go(v) {
   S.view = v;
   $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -1051,11 +1056,10 @@ function go(v) {
   if (v === 'an') loadAn();
   if (v === 'dir') renderDir();
   if (v === 'journal') renderJournal();
-  if (v === 'set') { S.setDraft = null; renderSet(); } // при входе всегда показываем сохранённые настройки
 }
 function moreSheet() {
   /* SaaS этап 3: разделы скрываются, если у роли нет соответствующего права */
-  const all = [['docs', 'Документооборот', 'trips_view'], ['pay', 'Контроль оплаты', 'finance_view'], ['cal', 'Календарь погрузок', 'trips_view'], ['fin', 'Фин. контроль', 'finance_view'], ['an', 'Аналитика', 'finance_view'], ['dir', 'Справочник', 'trips_view'], ['journal', 'Журнал действий', 'journal_view'], ['set', 'Настройки', 'settings_manage']];
+  const all = [['docs', 'Документооборот', 'trips_view'], ['pay', 'Контроль оплаты', 'finance_view'], ['cal', 'Календарь погрузок', 'trips_view'], ['fin', 'Фин. контроль', 'finance_view'], ['an', 'Аналитика', 'finance_view'], ['dir', 'Справочник', 'trips_view'], ['journal', 'Журнал действий', 'journal_view']];
   const items = all.filter(i => !i[2] || can(i[2]));
   const el = modal({ title: 'Разделы', body: items.map(i => '<button class="sheetbtn" data-go="' + i[0] + '">' + i[1] + '</button>').join('') + (items.length ? '' : '<div class="note">Доступных разделов нет.</div>'), actions: [{ label: 'Закрыть', close: true }] });
   el.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { closeModal(); go(b.dataset.go); } });
@@ -2566,18 +2570,25 @@ function syncSetDraft() {
 function holChips(list, kind) {
   return list.length ? list.map(d => '<span class="hc ' + kind + '">' + fmtDate(d) + '<button data-hd="' + kind + ':' + d + '" aria-label="Убрать">' + ico('x', 12) + '</button></span>').join('') : '<span class="note">не добавлено</span>';
 }
-function renderSet() {
-  if (!S.setDraft) { const s = S.d.settings; S.setDraft = Object.assign({}, s, { holidays: { off: s.holidays.off.slice(), on: s.holidays.on.slice() } }); }
+/* UI-шаг 3: «Настройки и профиль» — одно окно с вкладками (открывается из меню аватара) */
+function openSettings(tab, keepDraft) {
+  const sm = can('settings_manage'), rm = can('roles_manage'), sf = can('staff_manage');
+  const tabs = [['prof', 'Профиль']];
+  if (sm) tabs.push(['set', 'Настройки']);
+  if (sf) tabs.push(['staff', 'Сотрудники']);
+  if (rm) tabs.push(['roles', 'Роли']);
+  if (!tabs.some(t => t[0] === S.setTab)) S.setTab = tabs[0][0];
+  if (tab) S.setTab = tab;
+  const active = S.setTab;
+  if (!keepDraft) S.setDraft = null;
+  if (active === 'set' && !S.setDraft) { const st = S.d.settings; S.setDraft = Object.assign({}, st, { holidays: { off: st.holidays.off.slice(), on: st.holidays.on.slice() } }); }
   const s = S.setDraft, y = new Date().getFullYear();
-  const sm = can('settings_manage'), rm = can('roles_manage'), sf = can('staff_manage'); /* SaaS этапы 3 и 6 */
-  if (!sm && !rm) {
-    /* SaaS этап 5: без прав на настройки пользователь всё равно видит личный кабинет и может сменить пароль */
-    /* UI-шаг 3: личный кабинет переехал в аватар-меню («Мой профиль»); без прав здесь смотреть нечего */
-    $('#v-set').innerHTML = '<div class="wrap" style="max-width:760px"><div class="pghead"><h1>Настройки</h1></div><p class="note">У вас нет прав для этого раздела. Личный кабинет — под кнопкой профиля справа вверху («Мой профиль»).</p></div>';
-    me($('#v-set'));
-    return;
-  }
-  $('#v-set').innerHTML = '<div class="wrap" style="max-width:760px"><div class="pghead"><h1>Настройки</h1></div><div class="sset">' +
+  const tabbar = '<div class="tabs">' + tabs.map(t => '<button type="button" class="tab' + (t[0] === active ? ' on' : '') + '" data-stab="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
+  let pane = '';
+  if (active === 'prof') {
+    pane = '<div id="cabBox"><div class="note">Загрузка…</div></div><div id="profFeed"></div>';
+  } else if (active === 'set') {
+    pane =
     '<div class="panel"><h3>Утренняя сводка на email</h3><p class="note" style="margin:0 0 12px">Письмо приходит каждое утро: погрузки сегодня, задачи, просрочки и ожидаемые оплаты на 7 дней.</p>' +
     '<label class="switch" style="margin-bottom:12px"><input type="checkbox" id="sOn"' + (s.summaryOn ? ' checked' : '') + '><span>Отправлять утреннюю сводку</span></label>' +
     '<div class="grid"><label class="fld"><span>Email для сводки (один адрес)</span><input id="sEm" type="email" placeholder="Например: director@company.ru" value="' + esc(s.summaryEmail) + '"></label>' +
@@ -2590,26 +2601,48 @@ function renderSet() {
     '<div class="panel"><h3>Календарь нерабочих дней</h3><p class="note" style="margin:0 0 12px">На него опираются рабочие дни в отсрочке клиентов, прогнозы и сводка. Выходные (сб, вс) учитываются автоматически — добавляйте праздники и переносы.</p>' +
     '<div class="rowf"><label class="fld"><span>Год</span><select id="hY" style="width:110px">' + [y - 1, y, y + 1].map(v => '<option' + (v === y ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></label><button class="btn" id="hRf">Добавить праздники РФ (шаблон)</button></div>' +
     '<div class="rowf" style="margin-top:12px"><label class="fld"><span>Дата</span><input type="date" id="hD"></label><label class="fld"><span>Тип</span><select id="hK" style="width:230px"><option value="off">Нерабочий день (праздник, перенос)</option><option value="on">Рабочий выходной (перенос)</option></select></label><button class="btn" id="hAdd">Добавить</button></div>' +
-    '<div style="margin-top:16px"><div class="note" style="margin-bottom:6px">Нерабочие дни</div>' + holChips(s.holidays.off, 'off') + '<div class="note" style="margin:10px 0 6px">Рабочие выходные</div>' + holChips(s.holidays.on, 'on') + '</div>' +
+    '<div style="margin-top:16px"><div class="note" style="margin-bottom:6px">Нерабочие дни</div><div id="holOff">' + holChips(s.holidays.off, 'off') + '</div><div class="note" style="margin:10px 0 6px">Рабочие выходные</div><div id="holOn">' + holChips(s.holidays.on, 'on') + '</div></div>' +
     '<p class="note" style="margin:12px 0 0">Шаблон добавляет праздники с фиксированными датами. Переносы выходных каждый год утверждает правительство — проверьте и поправьте вручную.</p></div>' +
     '<div class="panel"><h3>Письма клиентам</h3><label class="fld"><span>Подпись в напоминании об оплате</span><textarea id="sSig" style="min-height:90px" placeholder="Например: С уважением, Иван Петров, отдел логистики, +7 900 123-45-67">' + esc(s.signature) + '</textarea></label></div>' +
     '<div class="panel"><h3>Журнал изменений</h3><p class="note" style="margin:0 0 12px">Кто, что и когда менял: рейсы, платежи, клиенты, логисты. Для каждого рейса история также видна во вкладке «История».</p><button class="btn" id="jOpen">Открыть журнал</button></div>' +
     '<div class="panel"><div class="kv"><span>Часовой пояс</span><b>' + esc(s.timezone) + '</b></div><div class="note" style="margin-top:8px">Автозапуск: <span id="autoInfo">проверяем…</span></div></div>' +
-    '<div><button class="btn primary" id="sSave">Сохранить настройки</button></div>' +
-    (rm ? '<div class="panel"><h3>Роли и права доступа</h3><p class="note" style="margin:0 0 12px">Права проверяются на сервере при каждом действии — скрытые кнопки лишь удобство. Роль «Владелец компании» всегда имеет полный доступ и не изменяется.</p><div id="rolesBox"><div class="note">Загрузка…</div></div><div style="margin-top:12px"><button class="btn" id="rAdd">+ Добавить роль</button></div></div>' : '') +
-    (sf ? '<div class="panel"><h3>Сотрудники</h3><p class="note" style="margin:0 0 12px">Приглашайте сотрудников по ссылке — её нужно передать вручную (в мессенджере или СМС). Ссылка действует 7 дней и работает один раз; сотрудник сам придумает пароль.</p><div id="staffBox"><div class="note">Загрузка…</div></div><div style="margin-top:12px"><button class="btn" id="stInv">+ Пригласить сотрудника</button></div></div>' : '') +
-    '</div></div>';
-  me($('#v-set'));
-  if (rm) loadRoles();
-  if (sf) loadStaff(); /* SaaS этап 6 */
-  api('settingsInfo', {}).then(r => {
-    if (!r.ok || !$('#sumInfo')) return;
-    const i = r.data, st = (o, okTxt) => !o ? '' : o.ok ? okTxt(o) : 'Ошибка: ' + esc(o.error || '');
-    const sum = i.lastSummary, bak = i.lastBackup;
-    $('#sumInfo').className = 'statline' + (sum ? (sum.ok ? ' ok' : ' bad') : ''); $('#sumInfo').innerHTML = sum ? st(sum, o => 'Последняя отправка: ' + fmtDT(o.at) + ' → ' + esc(o.to)) : 'Писем ещё не было';
-    $('#bakInfo').className = 'statline' + (bak ? (bak.ok ? ' ok' : ' bad') : ''); $('#bakInfo').innerHTML = bak ? st(bak, o => 'Последняя копия: ' + fmtDT(o.at) + (o.name ? ' · ' + esc(o.name) : '') + (o.url ? ' · <a href="' + esc(o.url) + '" target="_blank" rel="noopener">открыть</a>' : '')) : 'Копий ещё не было';
-    $('#autoInfo').innerHTML = i.triggers.ok ? 'сводка — <b>' + (i.triggers.summary ? 'включена' : 'выключена') + '</b>, копия — <b>' + (i.triggers.backup ? 'включена' : 'выключена') + '</b>' : '<span class="txt-bad">автозапуск недоступен — сводку и резервную копию можно сделать вручную кнопками выше</span>';
+    '<div><button class="btn primary" id="sSave">Сохранить настройки</button></div>';
+  } else if (active === 'staff') {
+    pane = '<div class="panel"><h3>Сотрудники</h3><p class="note" style="margin:0 0 12px">Приглашайте сотрудников по ссылке — её нужно передать вручную (в мессенджере или СМС). Ссылка действует 7 дней и работает один раз; сотрудник сам придумает пароль.</p><div id="staffBox"><div class="note">Загрузка…</div></div><div style="margin-top:12px"><button class="btn" id="stInv">+ Пригласить сотрудника</button></div></div>';
+  } else if (active === 'roles') {
+    pane = '<div class="panel"><h3>Роли и права доступа</h3><p class="note" style="margin:0 0 12px">Права проверяются на сервере при каждом действии — скрытые кнопки лишь удобство. Роль «Владелец компании» всегда имеет полный доступ и не изменяется.</p><div id="rolesBox"><div class="note">Загрузка…</div></div><div style="margin-top:12px"><button class="btn" id="rAdd">+ Добавить роль</button></div></div>';
+  }
+  const el = modal({ title: tabs.length > 1 ? 'Настройки и профиль' : 'Личный кабинет', xl: true, body: tabbar + pane });
+  bindSetHandlers(el);
+  if (active === 'prof') { loadCabinet(); loadProfFeed(); }
+  if (active === 'staff') loadStaff();
+  if (active === 'roles') loadRoles();
+  if (active === 'set') {
+    api('settingsInfo', {}).then(r => {
+      if (!r.ok || !$('#sumInfo')) return;
+      const i = r.data, st = (o, okTxt) => !o ? '' : o.ok ? okTxt(o) : 'Ошибка: ' + esc(o.error || '');
+      const sum = i.lastSummary, bak = i.lastBackup;
+      $('#sumInfo').className = 'statline' + (sum ? (sum.ok ? ' ok' : ' bad') : ''); $('#sumInfo').innerHTML = sum ? st(sum, o => 'Последняя отправка: ' + fmtDT(o.at) + ' → ' + esc(o.to)) : 'Писем ещё не было';
+      $('#bakInfo').className = 'statline' + (bak ? (bak.ok ? ' ok' : ' bad') : ''); $('#bakInfo').innerHTML = bak ? st(bak, o => 'Последняя копия: ' + fmtDT(o.at) + (o.name ? ' · ' + esc(o.name) : '') + (o.url ? ' · <a href="' + esc(o.url) + '" target="_blank" rel="noopener">открыть</a>' : '')) : 'Копий ещё не было';
+      $('#autoInfo').innerHTML = i.triggers.ok ? 'сводка — <b>' + (i.triggers.summary ? 'включена' : 'выключена') + '</b>, копия — <b>' + (i.triggers.backup ? 'включена' : 'выключена') + '</b>' : '<span class="txt-bad">автозапуск недоступен — сводку и резервную копию можно сделать вручную кнопками выше</span>';
+    });
+  }
+}
+/* UI-шаг 3: последние события в профиле (для тех, у кого есть доступ к журналу) */
+function loadProfFeed() {
+  const fr = $('#profFeed'); if (!fr || !can('journal_view')) { if (fr) fr.innerHTML = ''; return; }
+  api('journal', { limit: 100 }).then(r => {
+    if (!r.ok || !$('#profFeed')) return;
+    const rows = (r.data.rows || []).slice(0, 5);
+    $('#profFeed').innerHTML = rows.length
+      ? '<div class="panel" style="margin-top:12px"><h3>Последние события</h3>' + logListHtml(rows, true) + '<div style="margin-top:10px"><button class="btn sm" data-qa="journal">Открыть весь журнал</button></div></div>'
+      : '';
   });
+}
+function updHol() {
+  const D = S.setDraft;
+  if ($('#holOff')) $('#holOff').innerHTML = holChips(D.holidays.off, 'off');
+  if ($('#holOn')) $('#holOn').innerHTML = holChips(D.holidays.on, 'on');
 }
 /* SaaS этап 5: личный кабинет (карточка компании + аккаунт + смена пароля) */
 async function loadCabinet() {
@@ -2663,7 +2696,7 @@ async function loadCabinet() {
 
 /* SaaS этап 6: сотрудники и приглашения */
 async function loadStaff() {
-  const box = $('#staffBox'); if (!box) return;
+  const box = $('#staffBox'); if (!box) { if (!$('.ov')) openSettings('staff', true); return; } /* UI-шаг 3: окно закрылось под-модалкой — откроем заново */
   const r = await api('staffList', {});
   if (!r.ok) { box.innerHTML = '<div class="note">' + esc(r.error || 'Не удалось загрузить список.') + '</div>'; return; }
   S.staffData = r.data;
@@ -2731,7 +2764,7 @@ function staffEditModal(id) {
 function findRole(k) { return S.rolesData ? S.rolesData.roles.find(x => x.key === k) : null; }
 async function loadRoles() {
   const r = await api('rolesList', {});
-  const box = $('#rolesBox'); if (!box) return;
+  const box = $('#rolesBox'); if (!box) { if (!$('.ov')) openSettings('roles', true); return; } /* UI-шаг 3: окно закрылось под-модалкой — откроем заново */
   if (!r.ok) { box.innerHTML = '<div class="note">' + esc(r.error) + '</div>'; return; }
   S.rolesData = r.data;
   box.innerHTML = r.data.roles.map(ro => '<div class="rrow"><div><b>' + esc(ro.name) + '</b>' + (ro.custom ? '' : ' <span class="note">· стандартная</span>') +
@@ -2762,13 +2795,20 @@ function roleModal(ro) {
       closeModal(); toast('Роль сохранена', 'ok'); loadRoles(); refreshAll();
     } }] });
 }
-$('#v-set').addEventListener('click', async e => {
-  const b = e.target.closest('button'); if (!b) return;
-  const D = S.setDraft;
+function bindSetHandlers(root) {
+  root.addEventListener('click', async e => {
+    const qa = e.target.closest('[data-qa]');
+    if (qa && qa.dataset.qa === 'journal') { closeModal(); go('journal'); return; }
+    const otl = e.target.closest('[data-ot]');
+    if (otl) { closeModal(); openTrip(otl.dataset.ot); return; }
+    const tb = e.target.closest('[data-stab]');
+    if (tb) { openSettings(tb.dataset.stab, true); return; }
+    const b = e.target.closest('button'); if (!b) return;
+    const D = S.setDraft;
   /* --- SaaS этап 6: сотрудники --- */
   const stE = e.target.closest('[data-stEdit]'); if (stE) { staffEditModal(stE.dataset.stEdit); return; }
   const stB = e.target.closest('[data-stBlock]');
-  if (stB) { if (await ask('Заблокировать сотрудника? Он сразу потеряет доступ, его сеансы закроются.', 'Заблокировать', true)) { const r = await api('staffBlock', { id: stB.dataset.stBlock }); if (!r.ok) toast(r.error, 'err2'); else { toast('Сотрудник заблокирован', 'ok'); loadStaff(); } } return; }
+  if (stB) { if (await ask('Заблокировать сотрудника? Он сразу потеряет доступ, его сессии закроются.', 'Заблокировать', true)) { const r = await api('staffBlock', { id: stB.dataset.stBlock }); if (!r.ok) toast(r.error, 'err2'); else { toast('Сотрудник заблокирован', 'ok'); loadStaff(); } } return; }
   const stU = e.target.closest('[data-stUnblock]');
   if (stU) { const r = await api('staffUnblock', { id: stU.dataset.stUnblock }); if (!r.ok) toast(r.error, 'err2'); else { toast('Доступ восстановлен', 'ok'); loadStaff(); } return; }
   const stD = e.target.closest('[data-stDel]');
@@ -2792,27 +2832,27 @@ $('#v-set').addEventListener('click', async e => {
     toast(ro.custom ? 'Роль удалена' : 'Права роли сброшены к стандартным', 'ok'); loadRoles(); return;
   }
   if (b.id === 'rAdd') { roleModal(null); return; }
-  if (b.dataset.hd) { syncSetDraft(); const p = b.dataset.hd.split(':'); D.holidays[p[0]] = D.holidays[p[0]].filter(x => x !== p[1]); renderSet(); return; }
+  if (b.dataset.hd) { syncSetDraft(); const p = b.dataset.hd.split(':'); D.holidays[p[0]] = D.holidays[p[0]].filter(x => x !== p[1]); updHol(); return; }
   if (b.id === 'hAdd') {
     const d = $('#hD').value; if (!d) { toast('Выберите дату', 'err2'); return; }
     const k = $('#hK').value; syncSetDraft();
     const other = k === 'off' ? 'on' : 'off'; D.holidays[other] = D.holidays[other].filter(x => x !== d);
-    if (D.holidays[k].indexOf(d) < 0) D.holidays[k].push(d); D.holidays[k].sort(); renderSet(); return;
+    if (D.holidays[k].indexOf(d) < 0) D.holidays[k].push(d); D.holidays[k].sort(); updHol(); return;
   }
   if (b.id === 'hRf') {
     syncSetDraft(); const y = Number($('#hY').value);
     rfHolidays(y).forEach(d => { if (D.holidays.off.indexOf(d) < 0) D.holidays.off.push(d); D.holidays.on = D.holidays.on.filter(x => x !== d); });
-    D.holidays.off.sort(); renderSet(); toast('Праздники ' + y + ' добавлены — не забудьте сохранить', 'ok'); return;
+    D.holidays.off.sort(); updHol(); toast('Праздники ' + y + ' добавлены — не забудьте сохранить', 'ok'); return;
   }
-  if (b.id === 'jOpen') { go('journal'); return; }
+  if (b.id === 'jOpen') { closeModal(); go('journal'); return; }
   if (b.id === 'sTest') {
     const r = await api('sendSummaryNow', { email: $('#sEm').value.trim() });
-    toast(r.ok ? 'Пробное письмо отправлено на ' + r.data.to : r.error, r.ok ? 'ok' : 'err2'); renderSet(); return;
+    toast(r.ok ? 'Пробное письмо отправлено на ' + r.data.to : r.error, r.ok ? 'ok' : 'err2'); openSettings(S.setTab, true); return;
   }
   if (b.id === 'bNow') {
     b.disabled = true; b.textContent = 'Копирование…';
     const r = await api('backupNow', {});
-    toast(r.ok ? 'Копия создана: ' + r.data.name : r.error, r.ok ? 'ok' : 'err2'); renderSet(); return;
+    toast(r.ok ? 'Копия создана: ' + r.data.name : r.error, r.ok ? 'ok' : 'err2'); openSettings(S.setTab, true); return;
   }
   if (b.id === 'sSave') {
     syncSetDraft();
@@ -2820,10 +2860,11 @@ $('#v-set').addEventListener('click', async e => {
     if (r.ok) {
       S.d.settings = r.data; S.setDraft = null; S.cache = {};
       toast(r.data.triggerError ? r.data.triggerError : 'Настройки сохранены', r.data.triggerError ? 'err2' : 'ok');
-      renderSet();
+      openSettings(S.setTab, true);
     }
   }
-});
+  });
+}
 
 /* ============ Журнал действий — отдельный раздел (SaaS ЭТАП 7) ============ */
 function renderJournal() {
@@ -2907,7 +2948,6 @@ function applyPerms() {
   const ok = p => owner || can(p);
   const NEED = { dash: 'finance_view', fin: 'finance_view', an: 'finance_view', pay: 'finance_view', journal: 'journal_view' };
   $$('#nav button[data-v]').forEach(b => { const n = NEED[b.dataset.v]; if (n) b.hidden = !ok(n); });
-  const setBtn = $('#nav button[data-v="set"]'); if (setBtn) setBtn.hidden = !(owner || ok('settings_manage') || can('roles_manage')); /* UI-шаг 3: кабинет в аватар-меню */
   $$('#nav .navgrp').forEach(g => { g.hidden = !Array.from(g.querySelectorAll('button[data-v]')).some(b => !b.hidden); });
   $$('#bnav button[data-b]').forEach(b => { const n = NEED[b.dataset.b]; if (n) b.hidden = !ok(n); });
   const nc = ok('trips_create');
@@ -3069,7 +3109,8 @@ function renderAcct() {
   $('#acRole').textContent = acc.role_label || '';
   $('#acComp').textContent = (a.company && a.company.name) || '';
   const owner = !S.perms.length;
-  $('#acSet').hidden = !(owner || can('settings_manage') || can('roles_manage'));
+  const admin = owner || can('settings_manage') || can('staff_manage') || can('roles_manage');
+  $('#acProf').textContent = admin ? 'Настройки и профиль' : 'Мой профиль';
 }
 async function loadAcct() {
   const r = await api('companyInfo', {});
@@ -3084,14 +3125,9 @@ document.addEventListener('click', e => { if (!e.target.closest('#acct')) $('#ac
 $('#acctDrop').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   $('#acct').classList.remove('open');
-  if (b.dataset.act === 'profile') openProfile();
-  else if (b.dataset.act === 'settings') go('set');
+  if (b.dataset.act === 'profile') openSettings();
   else if (b.dataset.act === 'logout') doLogout();
 });
-function openProfile() {
-  modal({ title: 'Личный кабинет', xl: true, body: '<div id="cabBox"><div class="note">Загрузка…</div></div>' });
-  loadCabinet();
-}
 
 /* ============ Старт ============ */
 window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
