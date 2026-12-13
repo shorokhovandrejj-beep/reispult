@@ -64,7 +64,11 @@ svg.ic{display:block;flex:none}
 #logoutBtn{margin-left:auto}
 /* Вкладки в окне «Настройки и профиль» (UI-шаг 3) */
 .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:16px 0 0;padding:2px 0 0;overflow-x:auto;position:sticky;top:0;background:var(--bg);z-index:5}
-.pghead .avatar{width:44px;height:44px;font-size:16px;border-radius:50%;border:2px solid var(--line);background:var(--accent-soft);color:var(--accent-text);font-weight:700;display:flex;align-items:center;justify-content:center;cursor:default;flex:none}
+/* UI-шаг 3г: единые отступы на странице кабинета — 16px между всеми блоками */
+#v-prof .tiles{margin-top:16px}
+#v-prof .tabs{margin-top:16px}
+#v-prof #profPane{display:grid;gap:16px;align-content:start;margin-top:16px}
+#v-prof #cabBox{display:grid;gap:16px;align-content:start}
 .tab{border:0;background:none;border-bottom:2px solid transparent;padding:10px 14px;color:var(--text2);font-weight:500;white-space:nowrap;cursor:pointer}
 .tab:hover{color:var(--ink)}
 .tab.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
@@ -521,6 +525,7 @@ button.arow:hover{background:var(--fill)}
   .kv{flex-wrap:wrap}
   .kv b{text-align:left}
   .panel{padding:12px}
+  #v-prof #profPane,#v-prof #cabBox{gap:12px}
   /* широкие таблицы (должники, аналитика) — плавная прокрутка пальцем */
   .tw,.twrap{-webkit-overflow-scrolling:touch}
   .qf{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.qf::-webkit-scrollbar{display:none}
@@ -2605,7 +2610,7 @@ function renderProf(tab, keepDraft) {
     '<div class="tile"><span class="l">В системе с</span><span class="v" style="font-size:16px">' + (acc.created_at ? fmtDate(acc.created_at) : '—') + '</span></div>' +
     '</div>' +
     tabbar +
-    '<div id="profPane" style="margin-top:14px;min-height:280px">' + pane + '</div></div>';
+    '<div id="profPane" style="min-height:280px">' + pane + '</div></div>';
   $('#v-prof').innerHTML = page;
   if (active === 'prof') { loadCabinet(); loadProfFeed(); }
   if (active === 'staff') loadStaff();
@@ -2629,7 +2634,7 @@ function loadProfFeed() {
     if (!r.ok || !$('#profFeed')) return;
     const rows = (r.data.rows || []).slice(0, 5);
     $('#profFeed').innerHTML = rows.length
-      ? '<div class="panel" style="margin-top:12px"><h3>Последние события</h3>' + logListHtml(rows, true) + '<div style="margin-top:10px"><button class="btn sm" data-qa="journal">Открыть весь журнал</button></div></div>'
+      ? '<div class="panel"><h3>Последние события</h3>' + logListHtml(rows, true) + '<div style="margin-top:10px"><button class="btn sm" data-qa="journal">Открыть весь журнал</button></div></div>'
       : '';
   });
 }
