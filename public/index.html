@@ -43,11 +43,20 @@ svg.ic{display:block;flex:none}
 .top{height:var(--hh);display:flex;align-items:center;gap:18px;padding:0 20px;background:var(--surface);border-bottom:1px solid var(--line)}
 .brand img{height:24px;display:block}
 .brand{display:flex;align-items:center;white-space:nowrap}
-.nav{display:flex;flex:1;height:100%;overflow-x:auto;scrollbar-width:none}
-.nav::-webkit-scrollbar{display:none}
+.nav{display:flex;flex:1;height:100%}
 .nav button{border:0;background:none;border-bottom:2px solid transparent;padding:0 13px;height:100%;color:var(--text2);font-weight:500;white-space:nowrap;display:flex;align-items:center;gap:7px}
 .nav button:hover{color:var(--ink);background:var(--fill)}
 .nav button.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+/* Группы меню с выпадающими списками (компьютер) */
+.navgrp{position:relative;height:100%;display:flex}
+.navgrp>button .crt{opacity:.55;transition:transform .15s}
+.navgrp:hover>button .crt,.navgrp.open>button .crt{transform:rotate(180deg)}
+.navgrp.has-on>button{border-bottom-color:var(--accent);color:var(--ink);font-weight:600}
+.navdrop{position:absolute;top:100%;left:0;min-width:210px;background:var(--surface);border:1px solid var(--line);border-radius:var(--rc);box-shadow:0 12px 32px rgba(15,23,42,.14);padding:6px;display:none;z-index:70}
+.navgrp:hover .navdrop,.navgrp.open .navdrop{display:block}
+.navdrop button{display:flex;align-items:center;width:100%;text-align:left;height:36px;border-bottom:0;padding:0 12px;border-radius:8px;color:var(--ink);white-space:nowrap}
+.navdrop button:hover{background:var(--fill)}
+.navdrop button.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
 .nb{min-width:18px;height:18px;padding:0 5px;border-radius:3px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:700;display:grid;place-items:center}
 .nb.bad{background:var(--bad);color:#fff}
 .nb.gray{background:var(--line2);color:var(--text2)}
@@ -602,15 +611,30 @@ button.arow:hover{background:var(--fill)}
   <div class="brand"><img src="/logo.png" alt="RUTEMO"></div>
   <nav class="nav" id="nav">
     <button data-v="dash">Дашборд</button>
-    <button data-v="disp" class="on">Диспетчерская</button>
-    <button data-v="docs">Документооборот</button>
-    <button data-v="pay">Контроль оплаты</button>
-    <button data-v="cal">Календарь</button>
+    <div class="navgrp">
+      <button type="button">Рейсы <svg class="crt" viewBox="0 0 10 6" width="9" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="navdrop">
+        <button data-v="disp" class="on">Диспетчерская</button>
+        <button data-v="docs">Документооборот</button>
+        <button data-v="cal">Календарь</button>
+      </div>
+    </div>
     <button data-v="tasks">Задачи<span class="nb hidden" id="taskBadge"></span></button>
-    <button data-v="fin">Фин. контроль</button>
-    <button data-v="an">Аналитика</button>
-    <button data-v="dir">Справочник</button>
-    <button data-v="journal">Журнал</button>
+    <div class="navgrp">
+      <button type="button">Финансы <svg class="crt" viewBox="0 0 10 6" width="9" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="navdrop">
+        <button data-v="pay">Контроль оплаты</button>
+        <button data-v="fin">Фин. контроль</button>
+        <button data-v="an">Аналитика</button>
+      </div>
+    </div>
+    <div class="navgrp">
+      <button type="button">Сервис <svg class="crt" viewBox="0 0 10 6" width="9" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="navdrop">
+        <button data-v="dir">Справочник</button>
+        <button data-v="journal">Журнал</button>
+      </div>
+    </div>
     <button data-v="set">Настройки</button>
   </nav>
   <div class="todaycnt" id="todayCnt" title="Рейсы, вышедшие из черновика сегодня"></div>
@@ -997,6 +1021,7 @@ const MORE_VIEWS = ['docs', 'pay', 'cal', 'fin', 'an', 'dir', 'journal', 'set'];
 function go(v) {
   S.view = v;
   $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  $$('#nav .navgrp').forEach(g => { g.classList.toggle('has-on', !!g.querySelector('button.on')); g.classList.remove('open'); });
   $$('#bnav [data-b]').forEach(b => b.classList.toggle('on', b.dataset.b === v || (b.dataset.b === 'more' && MORE_VIEWS.indexOf(v) >= 0)));
   VIEWS.forEach(x => { $('#v-' + x).hidden = x !== v; });
   $('#todayCnt').hidden = v !== 'disp';
@@ -1025,7 +1050,18 @@ $('#bnav').addEventListener('click', e => {
   go(b.dataset.b);
 });
 if (mq.addEventListener) mq.addEventListener('change', () => { if (!S.d) return; renderTable(); if (S.view === 'docs') renderDocs(); if (S.view === 'pay') renderPay(); if (S.view === 'cal') renderCal(); if (S.view === 'dir') renderDir(); if (S.view === 'an') loadAn(); });
-$('#nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); });
+$('#nav').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (!b.dataset.v) { /* группа: тап по названию тоже открывает список (тач-экраны) */
+    const g = b.closest('.navgrp'); if (!g) return;
+    const was = g.classList.contains('open');
+    $$('#nav .navgrp.open').forEach(x => x.classList.remove('open'));
+    if (!was) g.classList.add('open');
+    return;
+  }
+  go(b.dataset.v);
+});
+document.addEventListener('click', e => { if (!e.target.closest('#nav')) $$('#nav .navgrp.open').forEach(x => x.classList.remove('open')); });
 function showPanel() { document.body.classList.remove('card-hidden'); document.body.classList.add('card-open'); }
 /* Клик вне списка подсказок городов закрывает его */
 document.addEventListener('click', e => { if (cityDd && !e.target.closest('.cityd')) closeCityDd(); });
@@ -2864,6 +2900,7 @@ function applyPerms() {
   const ok = p => owner || can(p);
   const NEED = { dash: 'finance_view', fin: 'finance_view', an: 'finance_view', pay: 'finance_view', journal: 'journal_view' };
   $$('#nav button[data-v]').forEach(b => { const n = NEED[b.dataset.v]; if (n) b.hidden = !ok(n); });
+  $$('#nav .navgrp').forEach(g => { g.hidden = !Array.from(g.querySelectorAll('button[data-v]')).some(b => !b.hidden); });
   $$('#bnav button[data-b]').forEach(b => { const n = NEED[b.dataset.b]; if (n) b.hidden = !ok(n); });
   const nc = ok('trips_create');
   const nt = $('#newTrip'); if (nt) nt.hidden = !nc;
