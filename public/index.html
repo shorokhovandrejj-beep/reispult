@@ -299,7 +299,7 @@ body.card-dock #card{left:auto;right:0;top:0;transform:none;width:min(600px,100v
 .hist>div{display:flex;gap:12px;color:var(--muted)}
 .hist time{white-space:nowrap;font-variant-numeric:tabular-nums;min-width:104px}
 .hist b{color:var(--ink);font-weight:600}
-.loglist{display:block}
+.loglist{display:block;min-width:0}
 .logrow{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--line2);font-size:12.5px;align-items:flex-start;max-width:100%}
 .logrow:last-child{border-bottom:0}
 .logrow > time{flex:0 0 auto;color:var(--muted);font-variant-numeric:tabular-nums;padding-top:2px;white-space:nowrap}
@@ -1501,7 +1501,7 @@ function logLine(e, showTrip) {
   else if (e.nw) b = esc(e.nw);
   return '<div class="lhead">' + h + '</div>' + (b ? '<div class="lbody">' + b + '</div>' : '');
 }
-const logListHtml = (list, showTrip) => list.length ? '<div class="loglist">' + list.map(e => '<div class="logrow"><time>' + fmtDT(e.at) + '</time><div>' + logLine(e, showTrip) + ' <span class="v">· ' + esc(e.actor) + '</span></div></div>').join('') + '</div>' : '<div class="note">Записей пока нет.</div>';
+const logListHtml = (list, showTrip) => list.length ? '<div class="loglist">' + list.map(e => '<div class="logrow"><time>' + fmtDT(e.at) + '</time><div>' + logLine(e, showTrip) + '</div></div>').join('') + '</div>' : '<div class="note">Записей пока нет.</div>';
 async function loadTripLog() {
   const id = S.sel, box = $('#cardLog'); if (!box || !id) return;
   if (S.logCache[id]) { box.innerHTML = logListHtml(S.logCache[id], false); return; }
