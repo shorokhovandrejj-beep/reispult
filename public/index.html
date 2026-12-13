@@ -60,10 +60,17 @@ svg.ic{display:block;flex:none}
 .nb{min-width:18px;height:18px;padding:0 5px;border-radius:3px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:700;display:grid;place-items:center}
 .nb.bad{background:var(--bad);color:#fff}
 .nb.gray{background:var(--line2);color:var(--text2)}
-.todaycnt{display:flex;align-items:stretch;height:30px;border:1px solid var(--line);border-radius:var(--rc);overflow:hidden;white-space:nowrap;background:#fff}
-.todaycnt .lbl{padding:0 10px;display:flex;align-items:center;background:var(--fill);color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em;border-right:1px solid var(--line)}
-.todaycnt .n{padding:0 11px;display:flex;align-items:center;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
-.todaycnt .s{padding:0 12px;display:flex;align-items:center;font-weight:600;font-variant-numeric:tabular-nums;background:var(--accent-soft);border-left:1px solid #ffd2bd;color:#7a2d08}
+/* Аватар-меню личного кабинета (справа в шапке, UI-шаг 3) */
+.acct{position:relative;display:flex;margin-left:auto}
+.acct .avatar{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);background:var(--accent-soft);color:var(--accent-text);font-weight:700;font-size:13px;letter-spacing:.02em;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.acct .avatar:hover{border-color:var(--accent)}
+.acctdrop{left:auto;right:0;min-width:250px}
+.acct.open .navdrop{display:block}
+.accthead{display:flex;flex-direction:column;align-items:center;gap:1px;padding:14px 12px 11px;border-bottom:1px solid var(--line);margin-bottom:6px;text-align:center}
+.accthead .avatar{width:46px;height:46px;font-size:17px;margin-bottom:5px;cursor:default}
+.accthead b{font-size:13.5px;color:var(--ink)}
+.accthead .note{font-size:11.5px}
+.acctdrop button.danger{color:#b3261e}
 
 /* ====== Кнопки и поля ====== */
 .btn{height:var(--h);display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--ctl);background:#fff;padding:0 12px;border-radius:var(--rc);font-weight:500;white-space:nowrap;color:var(--ink)}
@@ -475,7 +482,6 @@ button.arow:hover{background:var(--fill)}
 .bnav .nb{position:absolute;top:5px;left:calc(50% + 6px)}
 
 /* ====== Телефон и узкие экраны ====== */
-@media (max-width:1240px){.todaycnt .lbl{display:none}}
 @media (max-width:1180px){.tiles.t6{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:1000px){.tiles.k3{grid-template-columns:repeat(2,minmax(0,1fr))}.arow{grid-template-columns:96px minmax(0,1fr) 120px}.arow .ac{display:none}}
 @media (max-width:900px){
@@ -637,9 +643,21 @@ button.arow:hover{background:var(--fill)}
     </div>
     <button data-v="set">Настройки</button>
   </nav>
-  <div class="todaycnt" id="todayCnt" title="Рейсы, вышедшие из черновика сегодня"></div>
   <button class="btn primary" id="newTrip">+ Новый рейс</button>
-  <button class="ib bd" id="logoutBtn" title="Выйти из аккаунта" aria-label="Выйти из аккаунта"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button>
+  <div class="acct" id="acct">
+    <button type="button" class="avatar" id="avatarBtn" aria-label="Личный кабинет" title="Личный кабинет"><span id="avatarInit">···</span></button>
+    <div class="navdrop acctdrop" id="acctDrop">
+      <div class="accthead">
+        <span class="avatar" id="acInit">···</span>
+        <b id="acFio">…</b>
+        <span class="note" id="acRole"></span>
+        <span class="note" id="acComp"></span>
+      </div>
+      <button type="button" data-act="profile">Мой профиль</button>
+      <button type="button" data-act="settings" id="acSet">Настройки</button>
+      <button type="button" data-act="logout" class="danger">Выйти</button>
+    </div>
+  </div>
 </header>
 
 <!-- Экран входа (SaaS ЭТАП 1) -->
@@ -1024,7 +1042,6 @@ function go(v) {
   $$('#nav .navgrp').forEach(g => { g.classList.toggle('has-on', !!g.querySelector('button.on')); g.classList.remove('open'); });
   $$('#bnav [data-b]').forEach(b => b.classList.toggle('on', b.dataset.b === v || (b.dataset.b === 'more' && MORE_VIEWS.indexOf(v) >= 0)));
   VIEWS.forEach(x => { $('#v-' + x).hidden = x !== v; });
-  $('#todayCnt').hidden = v !== 'disp';
   if (v === 'dash') loadDash();
   if (v === 'docs') renderDocs();
   if (v === 'pay') renderPay();
@@ -1038,7 +1055,7 @@ function go(v) {
 }
 function moreSheet() {
   /* SaaS этап 3: разделы скрываются, если у роли нет соответствующего права */
-  const all = [['docs', 'Документооборот', 'trips_view'], ['pay', 'Контроль оплаты', 'finance_view'], ['cal', 'Календарь погрузок', 'trips_view'], ['fin', 'Фин. контроль', 'finance_view'], ['an', 'Аналитика', 'finance_view'], ['dir', 'Справочник', 'trips_view'], ['journal', 'Журнал действий', 'journal_view'], ['set', 'Настройки', null]];
+  const all = [['docs', 'Документооборот', 'trips_view'], ['pay', 'Контроль оплаты', 'finance_view'], ['cal', 'Календарь погрузок', 'trips_view'], ['fin', 'Фин. контроль', 'finance_view'], ['an', 'Аналитика', 'finance_view'], ['dir', 'Справочник', 'trips_view'], ['journal', 'Журнал действий', 'journal_view'], ['set', 'Настройки', 'settings_manage']];
   const items = all.filter(i => !i[2] || can(i[2]));
   const el = modal({ title: 'Разделы', body: items.map(i => '<button class="sheetbtn" data-go="' + i[0] + '">' + i[1] + '</button>').join('') + (items.length ? '' : '<div class="note">Доступных разделов нет.</div>'), actions: [{ label: 'Закрыть', close: true }] });
   el.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { closeModal(); go(b.dataset.go); } });
@@ -1280,14 +1297,6 @@ function markSel() {
   if (S.selEl) S.selEl.classList.add('sel');
 }
 
-/** Счётчик: рейсы, вышедшие из черновика сегодня (созданные раньше тоже), и их сумма. */
-function renderCounter() {
-  const today = todayMsk(), ids = {};
-  S.d.history.forEach(h => { if (h.from === 'Черновик' && h.at.slice(0, 10) === today) ids[h.trip_id] = true; });
-  let n = 0, sum = 0;
-  S.d.trips.forEach(t => { if (ids[t.id] && t.status !== 'Черновик') { n++; sum += Number(t.tariff) || 0; } });
-  $('#todayCnt').innerHTML = '<span class="lbl">Оформлено сегодня</span><span class="n">' + n + '</span><span class="s">' + money(sum) + '</span>';
-}
 $('#twrap').addEventListener('click', e => {
   const nx = e.target.closest('.nx');
   if (nx) { e.stopPropagation(); const t = tripById(nx.dataset.nx); if (t) startTransition(t.id, NEXT[t.status]); return; }
@@ -1312,7 +1321,7 @@ function applyDelta(d) {
   ['tasks', 'clients', 'logists', 'filters', 'trash', 'drivers', 'carriers', 'vehicles', 'trailers', 'cities'].forEach(k => { if (d[k]) { D[k] = d[k]; if (k !== 'tasks' && k !== 'cities') bar = true; } });
   reindex();
   if (bar) fillFilterBar(); else renderQuick();
-  renderTable(); renderCounter(); renderBadge();
+  renderTable(); renderBadge();
   if (S.view === 'docs') renderDocs();
   if (S.view === 'pay') renderPay();
   if (S.view === 'dir') renderDir();
@@ -1324,8 +1333,8 @@ async function refreshAll() {
   const r = await api('bootstrap');
   if (!r.ok) { toast(r.error, 'err2'); return false; }
   S.d = r.data; reindex(); S.stamp = hhmm(); S.logCache = {}; S.cache = {};
-  S.perms = Array.isArray(r.data.perms) ? r.data.perms : []; applyPerms(); /* SaaS этап 3 */
-  fillFilterBar(); renderTable(); renderCounter(); renderBadge();
+  S.perms = Array.isArray(r.data.perms) ? r.data.perms : []; applyPerms(); loadAcct(); /* UI-шаг 3: данные аватара */
+  fillFilterBar(); renderTable(); renderBadge();
   if (S.view === 'docs') renderDocs();
   if (S.view === 'pay') renderPay();
   if (S.view === 'dir') renderDir();
@@ -2563,13 +2572,12 @@ function renderSet() {
   const sm = can('settings_manage'), rm = can('roles_manage'), sf = can('staff_manage'); /* SaaS этапы 3 и 6 */
   if (!sm && !rm) {
     /* SaaS этап 5: без прав на настройки пользователь всё равно видит личный кабинет и может сменить пароль */
-    $('#v-set').innerHTML = '<div class="wrap" style="max-width:760px"><div class="pghead"><h1>Настройки</h1></div><div class="sset"><div id="cabBox"><div class="panel"><div class="note">Загрузка…</div></div></div></div></div>';
+    /* UI-шаг 3: личный кабинет переехал в аватар-меню («Мой профиль»); без прав здесь смотреть нечего */
+    $('#v-set').innerHTML = '<div class="wrap" style="max-width:760px"><div class="pghead"><h1>Настройки</h1></div><p class="note">У вас нет прав для этого раздела. Личный кабинет — под кнопкой профиля справа вверху («Мой профиль»).</p></div>';
     me($('#v-set'));
-    loadCabinet();
     return;
   }
   $('#v-set').innerHTML = '<div class="wrap" style="max-width:760px"><div class="pghead"><h1>Настройки</h1></div><div class="sset">' +
-    '<div id="cabBox"><div class="panel"><div class="note">Загрузка…</div></div></div>' +
     '<div class="panel"><h3>Утренняя сводка на email</h3><p class="note" style="margin:0 0 12px">Письмо приходит каждое утро: погрузки сегодня, задачи, просрочки и ожидаемые оплаты на 7 дней.</p>' +
     '<label class="switch" style="margin-bottom:12px"><input type="checkbox" id="sOn"' + (s.summaryOn ? ' checked' : '') + '><span>Отправлять утреннюю сводку</span></label>' +
     '<div class="grid"><label class="fld"><span>Email для сводки (один адрес)</span><input id="sEm" type="email" placeholder="Например: director@company.ru" value="' + esc(s.summaryEmail) + '"></label>' +
@@ -2594,7 +2602,6 @@ function renderSet() {
   me($('#v-set'));
   if (rm) loadRoles();
   if (sf) loadStaff(); /* SaaS этап 6 */
-  loadCabinet(); /* SaaS этап 5 */
   api('settingsInfo', {}).then(r => {
     if (!r.ok || !$('#sumInfo')) return;
     const i = r.data, st = (o, okTxt) => !o ? '' : o.ok ? okTxt(o) : 'Ошибка: ' + esc(o.error || '');
@@ -2900,6 +2907,7 @@ function applyPerms() {
   const ok = p => owner || can(p);
   const NEED = { dash: 'finance_view', fin: 'finance_view', an: 'finance_view', pay: 'finance_view', journal: 'journal_view' };
   $$('#nav button[data-v]').forEach(b => { const n = NEED[b.dataset.v]; if (n) b.hidden = !ok(n); });
+  const setBtn = $('#nav button[data-v="set"]'); if (setBtn) setBtn.hidden = !(owner || ok('settings_manage') || can('roles_manage')); /* UI-шаг 3: кабинет в аватар-меню */
   $$('#nav .navgrp').forEach(g => { g.hidden = !Array.from(g.querySelectorAll('button[data-v]')).some(b => !b.hidden); });
   $$('#bnav button[data-b]').forEach(b => { const n = NEED[b.dataset.b]; if (n) b.hidden = !ok(n); });
   const nc = ok('trips_create');
@@ -3045,7 +3053,45 @@ async function doLogout() {
   await api('authLogout', {});
   location.reload();
 }
-document.addEventListener('click', e => { if (e.target.closest('#logoutBtn')) { e.preventDefault(); doLogout(); } });
+/* UI-шаг 3: аватар-меню личного кабинета (кнопка справа вверху) */
+function initialsOf(fio, email) {
+  const w = String(fio || '').trim().split(/\s+/).filter(Boolean);
+  if (w.length) return (w[0][0] + (w[1] ? w[1][0] : '')).toUpperCase();
+  const e1 = String(email || '').trim();
+  return e1 ? e1[0].toUpperCase() : '?';
+}
+function renderAcct() {
+  const a = S.acct; if (!a) return;
+  const acc = a.account || {};
+  const ini = initialsOf(acc.fio, acc.email);
+  $('#avatarInit').textContent = ini; $('#acInit').textContent = ini;
+  $('#acFio').textContent = acc.fio || acc.email || '—';
+  $('#acRole').textContent = acc.role_label || '';
+  $('#acComp').textContent = (a.company && a.company.name) || '';
+  const owner = !S.perms.length;
+  $('#acSet').hidden = !(owner || can('settings_manage') || can('roles_manage'));
+}
+async function loadAcct() {
+  const r = await api('companyInfo', {});
+  if (!r.ok) return;
+  S.acct = r.data; renderAcct();
+}
+$('#avatarBtn').addEventListener('click', e => {
+  e.stopPropagation();
+  if ($('#acct').classList.toggle('open')) loadAcct();
+});
+document.addEventListener('click', e => { if (!e.target.closest('#acct')) $('#acct').classList.remove('open'); });
+$('#acctDrop').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  $('#acct').classList.remove('open');
+  if (b.dataset.act === 'profile') openProfile();
+  else if (b.dataset.act === 'settings') go('set');
+  else if (b.dataset.act === 'logout') doLogout();
+});
+function openProfile() {
+  modal({ title: 'Личный кабинет', xl: true, body: '<div id="cabBox"><div class="note">Загрузка…</div></div>' });
+  loadCabinet();
+}
 
 /* ============ Старт ============ */
 window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
@@ -3063,12 +3109,12 @@ window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault()
     return;
   }
   S.d = r.data; reindex(); S.stamp = hhmm();
-  S.perms = Array.isArray(r.data.perms) ? r.data.perms : []; applyPerms(); /* SaaS этап 3 */
+  S.perms = Array.isArray(r.data.perms) ? r.data.perms : []; applyPerms(); loadAcct(); /* UI-шаг 3: данные аватара */
   const lu = S.d.lastUi;
   if (lu && lu.filters) S.f = Object.assign(defF(), lu.filters, { ids: null, idsLabel: '', quick: Array.isArray(lu.filters.quick) ? lu.filters.quick : [] });
   if (lu && lu.sort && lu.sort.key && COLS.some(c => c.k === lu.sort.key)) S.sort = lu.sort;
   S.fHide = isMob() ? (lu && typeof lu.fhideM === 'boolean' ? lu.fhideM : true) : (lu && typeof lu.fhide === 'boolean' ? lu.fhide : false);
-  fillFilterBar(); renderTable(); renderCounter(); renderBadge();
+  fillFilterBar(); renderTable(); renderBadge();
   autoSelect();
 })();
 })();
