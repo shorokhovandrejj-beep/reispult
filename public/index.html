@@ -60,21 +60,8 @@ svg.ic{display:block;flex:none}
 .nb{min-width:18px;height:18px;padding:0 5px;border-radius:3px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:700;display:grid;place-items:center}
 .nb.bad{background:var(--bad);color:#fff}
 .nb.gray{background:var(--line2);color:var(--text2)}
-/* Аватар-меню личного кабинета (справа в шапке, UI-шаг 3) */
-.acct{position:relative;display:flex;margin-left:auto}
-.acct .avatar{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);background:var(--accent-soft);color:var(--accent-text);font-weight:700;font-size:13px;letter-spacing:.02em;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
-.acct .avatar:hover{border-color:var(--accent)}
-.acctdrop{left:auto;right:0;min-width:250px}
-.acct.open .navdrop{display:block}
-.accthead{display:flex;flex-direction:column;align-items:center;gap:1px;padding:14px 12px 11px;border-bottom:1px solid var(--line);margin-bottom:6px;text-align:center}
-.accthead .avatar{width:46px;height:46px;font-size:17px;margin-bottom:5px;cursor:default}
-.accthead b{font-size:13.5px;color:var(--ink)}
-.accthead .note{font-size:11.5px}
-.acctdrop button{height:40px;margin:4px 5px;padding:0 12px;border:1px solid var(--ctl);border-radius:var(--rc);background:#fff;font-weight:500;justify-content:center}
-.acctdrop button:hover{background:var(--fill)}
-.acctdrop .sep{height:1px;background:var(--line);margin:5px -6px}
-.acctdrop button.danger{color:var(--bad);border-color:#e8b9b5}
-.acctdrop button.danger:hover{background:var(--bad-soft)}
+/* UI-шаг 3в: кабинет — вкладка верхнего меню; справа в шапке — кнопка выхода (на телефоне только иконка) */
+#logoutBtn{margin-left:auto}
 /* Вкладки в окне «Настройки и профиль» (UI-шаг 3) */
 .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:16px 0 0;padding:2px 0 0;overflow-x:auto;position:sticky;top:0;background:var(--bg);z-index:5}
 .pghead .avatar{width:44px;height:44px;font-size:16px;border-radius:50%;border:2px solid var(--line);background:var(--accent-soft);color:var(--accent-text);font-weight:700;display:flex;align-items:center;justify-content:center;cursor:default;flex:none}
@@ -651,22 +638,10 @@ button.arow:hover{background:var(--fill)}
         <button data-v="journal">Журнал</button>
       </div>
     </div>
+    <button data-v="prof">Кабинет</button>
   </nav>
   <button class="btn primary" id="newTrip">+ Новый рейс</button>
-  <div class="acct" id="acct">
-    <button type="button" class="avatar" id="avatarBtn" aria-label="Личный кабинет" title="Личный кабинет"><span id="avatarInit">···</span></button>
-    <div class="navdrop acctdrop" id="acctDrop">
-      <div class="accthead">
-        <span class="avatar" id="acInit">···</span>
-        <b id="acFio">…</b>
-        <span class="note" id="acRole"></span>
-        <span class="note" id="acComp"></span>
-      </div>
-      <button type="button" data-act="profile" id="acProf">Настройки и профиль</button>
-      <div class="sep"></div>
-      <button type="button" data-act="logout" class="danger">Выйти</button>
-    </div>
-  </div>
+  <button type="button" class="btn danger" id="logoutBtn" title="Выйти из аккаунта" aria-label="Выйти"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg><span class="hide-m">Выйти</span></button>
 </header>
 
 <!-- Экран входа (SaaS ЭТАП 1) -->
@@ -1044,7 +1019,7 @@ function cliHint(id) {
 
 /* ============ Навигация ============ */
 const VIEWS = ['dash', 'disp', 'docs', 'pay', 'cal', 'tasks', 'fin', 'an', 'dir', 'journal', 'prof'];
-const MORE_VIEWS = ['docs', 'pay', 'cal', 'fin', 'an', 'dir', 'journal'];
+const MORE_VIEWS = ['docs', 'pay', 'cal', 'fin', 'an', 'dir', 'journal', 'prof'];
 function go(v) {
   S.view = v;
   $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -1064,7 +1039,7 @@ function go(v) {
 }
 function moreSheet() {
   /* SaaS этап 3: разделы скрываются, если у роли нет соответствующего права */
-  const all = [['docs', 'Документооборот', 'trips_view'], ['pay', 'Контроль оплаты', 'finance_view'], ['cal', 'Календарь погрузок', 'trips_view'], ['fin', 'Фин. контроль', 'finance_view'], ['an', 'Аналитика', 'finance_view'], ['dir', 'Справочник', 'trips_view'], ['journal', 'Журнал действий', 'journal_view']];
+  const all = [['prof', 'Личный кабинет', null], ['docs', 'Документооборот', 'trips_view'], ['pay', 'Контроль оплаты', 'finance_view'], ['cal', 'Календарь погрузок', 'trips_view'], ['fin', 'Фин. контроль', 'finance_view'], ['an', 'Аналитика', 'finance_view'], ['dir', 'Справочник', 'trips_view'], ['journal', 'Журнал действий', 'journal_view']];
   const items = all.filter(i => !i[2] || can(i[2]));
   const el = modal({ title: 'Разделы', body: items.map(i => '<button class="sheetbtn" data-go="' + i[0] + '">' + i[1] + '</button>').join('') + (items.length ? '' : '<div class="note">Доступных разделов нет.</div>'), actions: [{ label: 'Закрыть', close: true }] });
   el.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { closeModal(); go(b.dataset.go); } });
@@ -1342,7 +1317,7 @@ async function refreshAll() {
   const r = await api('bootstrap');
   if (!r.ok) { toast(r.error, 'err2'); return false; }
   S.d = r.data; reindex(); S.stamp = hhmm(); S.logCache = {}; S.cache = {};
-  S.perms = Array.isArray(r.data.perms) ? r.data.perms : []; applyPerms(); loadAcct(); /* UI-шаг 3: данные аватара */
+  S.perms = Array.isArray(r.data.perms) ? r.data.perms : []; applyPerms(); loadAcct(); /* UI-шаг 3в: данные кабинета */
   fillFilterBar(); renderTable(); renderBadge();
   if (S.view === 'docs') renderDocs();
   if (S.view === 'pay') renderPay();
@@ -3120,34 +3095,12 @@ function initialsOf(fio, email) {
   const e1 = String(email || '').trim();
   return e1 ? e1[0].toUpperCase() : '?';
 }
-function renderAcct() {
-  const a = S.acct; if (!a) return;
-  const acc = a.account || {};
-  const ini = initialsOf(acc.fio, acc.email);
-  $('#avatarInit').textContent = ini; $('#acInit').textContent = ini;
-  $('#acFio').textContent = acc.fio || acc.email || '—';
-  $('#acRole').textContent = acc.role_label || '';
-  $('#acComp').textContent = (a.company && a.company.name) || '';
-  const owner = !S.perms.length;
-  const admin = owner || can('settings_manage') || can('staff_manage') || can('roles_manage');
-  $('#acProf').textContent = admin ? 'Настройки и профиль' : 'Мой профиль';
-}
 async function loadAcct() {
   const r = await api('companyInfo', {});
   if (!r.ok) return;
-  S.acct = r.data; renderAcct();
+  S.acct = r.data; /* UI-шаг 3в: данные для шапки и плашек кабинета */
 }
-$('#avatarBtn').addEventListener('click', e => {
-  e.stopPropagation();
-  if ($('#acct').classList.toggle('open')) loadAcct();
-});
-document.addEventListener('click', e => { if (!e.target.closest('#acct')) $('#acct').classList.remove('open'); });
-$('#acctDrop').addEventListener('click', e => {
-  const b = e.target.closest('button[data-act]'); if (!b) return;
-  $('#acct').classList.remove('open');
-  if (b.dataset.act === 'profile') go('prof');
-  else if (b.dataset.act === 'logout') doLogout();
-});
+$('#logoutBtn').addEventListener('click', doLogout); /* UI-шаг 3в: кнопка выхода в шапке */
 
 /* ============ Старт ============ */
 window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
@@ -3165,7 +3118,7 @@ window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault()
     return;
   }
   S.d = r.data; reindex(); S.stamp = hhmm();
-  S.perms = Array.isArray(r.data.perms) ? r.data.perms : []; applyPerms(); loadAcct(); /* UI-шаг 3: данные аватара */
+  S.perms = Array.isArray(r.data.perms) ? r.data.perms : []; applyPerms(); loadAcct(); /* UI-шаг 3в: данные кабинета */
   const lu = S.d.lastUi;
   if (lu && lu.filters) S.f = Object.assign(defF(), lu.filters, { ids: null, idsLabel: '', quick: Array.isArray(lu.filters.quick) ? lu.filters.quick : [] });
   if (lu && lu.sort && lu.sort.key && COLS.some(c => c.k === lu.sort.key)) S.sort = lu.sort;
