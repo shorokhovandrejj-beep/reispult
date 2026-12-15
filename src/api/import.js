@@ -48,11 +48,22 @@ const STATE_LIST = ['Активный', 'Неактивный', 'Архив'];
 const DTYPE_MAP = { '': 'calendar', 'Календарных': 'calendar', 'Рабочих': 'working' };
 const STATE_MAP = { '': 'active', 'Активный': 'active', 'Неактивный': 'inactive', 'Архив': 'archived' };
 
-const norm = v => {
+/* Ячейка Excel может быть не только текстом: MS Excel сам превращает введённый email
+   в гиперссылку (внутри — объект {text, hyperlink}), часть текста бывает
+   «форматированной» ({richText}), в формулах значение лежит в result. Достаём
+   человекочитаемый текст из любого варианта. */
+const cellText = v => {
   if (v === null || v === undefined) return '';
   if (v instanceof Date) return v.toISOString().slice(0, 10);
-  return String(v).trim();
+  if (typeof v === 'object') {
+    if (Array.isArray(v.richText)) return v.richText.map(t => (t && t.text) || '').join('');
+    if (v.text !== undefined && v.text !== null) return String(v.text);
+    if (v.result !== undefined && v.result !== null) return cellText(v.result);
+    return '';
+  }
+  return String(v);
 };
+const norm = v => cellText(v).trim();
 
 /* ============================== 1. ШАБЛОН ============================== */
 async function clientTemplate() {
