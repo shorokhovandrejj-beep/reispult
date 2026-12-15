@@ -203,6 +203,21 @@ CREATE TABLE IF NOT EXISTS staff_invites (
   state TEXT NOT NULL DEFAULT 'active'
 );
 CREATE INDEX IF NOT EXISTS idx_invites_company ON staff_invites(company_id);
+/* История импортов из Excel (SaaS): одна строка на каждый подтверждённый импорт. */
+CREATE TABLE IF NOT EXISTS import_logs (
+  id TEXT PRIMARY KEY,
+  at TEXT NOT NULL DEFAULT '',
+  actor TEXT NOT NULL DEFAULT '',
+  filename TEXT NOT NULL DEFAULT '',
+  entity TEXT NOT NULL DEFAULT '',
+  total INTEGER NOT NULL DEFAULT 0,
+  added INTEGER NOT NULL DEFAULT 0,
+  skipped INTEGER NOT NULL DEFAULT 0,
+  errors INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'успешно',
+  company_id TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS role_permissions (
   company_id TEXT NOT NULL,
   role TEXT NOT NULL,
@@ -217,7 +232,8 @@ CREATE TABLE IF NOT EXISTS role_permissions (
 /* ============================== SaaS-миграция: company_id во всех рабочих таблицах ============================== */
 const TENANT_TABLES = [
   'trips', 'clients', 'logists', 'payments', 'trip_history', 'plans', 'filters', 'tasks',
-  'journal', 'drivers', 'carriers', 'vehicles', 'trailers', 'trip_combos', 'cities', 'ui_state'
+  'journal', 'drivers', 'carriers', 'vehicles', 'trailers', 'trip_combos', 'cities', 'ui_state',
+  'import_logs'
 ];
 
 /* Идемпотентно добавляем company_id TEXT NOT NULL DEFAULT '' (как addTripLinkColumns). */

@@ -20,6 +20,7 @@ const auth = require('./src/api/auth');
 const roles = require('./src/api/roles');
 const cabinet = require('./src/api/cabinet'); /* SaaS этап 5 */
 const staff = require('./src/api/staff');     /* SaaS этап 6 */
+const imp = require('./src/api/import');      /* импорт из Excel (клиенты) */
 const { delta } = require('./src/api/read');
 const { AppError } = require('./src/apperror');
 const journal = require('./src/journal');
@@ -49,11 +50,14 @@ const METHOD_PERM = {
   /* SaaS этап 6: сотрудники (просмотр/приглашение/управление — право staff_manage) */
   staffList: 'staff_manage', staffInvite: 'staff_manage', staffUpdate: 'staff_manage',
   staffBlock: 'staff_manage', staffUnblock: 'staff_manage', staffDelete: 'staff_manage',
-  staffCancelInvite: 'staff_manage', staffResendInvite: 'staff_manage'
+  staffCancelInvite: 'staff_manage', staffResendInvite: 'staff_manage',
+  /* Импорт из Excel: клиенты (право как у карточки клиента) */
+  importTemplate: 'clients_manage', importCheck: 'clients_manage', importCommit: 'clients_manage', importHistory: 'clients_manage'
 };
 
 const app = express();
-app.use(express.json({ limit: '2mb' }));
+/* 8mb: обычные запросы — килобайты, но импорт из Excel передаёт файл в base64 (до 5 МБ ≈ 6,7 МБ в base64) */
+app.use(express.json({ limit: '8mb' }));
 
 /* Диспетчер API. Аналог объекта API в Code.gs: один вход, методы добавляются по шагам миграции.
    write:true  — метод изменяет данные: включается идемпотентность по requestId (аналог CacheService)
@@ -140,6 +144,12 @@ const API = {
   staffDeclineInvite: { fn: staff.staffDeclineInvite,  pub: true, write: true },
   staffCancelInvite:  { fn: staff.staffCancelInvite,   write: true },
   staffResendInvite:  { fn: staff.staffResendInvite,   write: true },
+
+  /* --- Импорт из Excel: клиенты --- */
+  importTemplate: { fn: imp.clientTemplate },
+  importCheck:    { fn: imp.clientCheck },
+  importCommit:   { fn: imp.clientCommit, write: true, delta: () => ({ clients: true }) },
+  importHistory:  { fn: imp.importHistory },
   staffUpdate:        { fn: staff.staffUpdate,         write: true },
   staffBlock:         { fn: staff.staffBlock,          write: true },
   staffUnblock:       { fn: staff.staffUnblock,        write: true },
@@ -169,7 +179,7 @@ setInterval(() => {
   for (const [k, v] of reqCache) if (now - v.at > REQ_TTL) reqCache.delete(k);
 }, 60 * 1000).unref();
 
-app.post('/api', (req, res) => {
+app.post('/api', async (req, res) => { /* async: методы импорта из Excel читают файл асинхронно */
   const { method, payload, requestId } = req.body || {};
   const def = API[method];
   if (!def) return res.json(fail('Неизвестный метод: ' + method));
@@ -201,12 +211,12 @@ app.post('/api', (req, res) => {
       if (key && reqCache.has(key)) {
         data = reqCache.get(key).data;
       } else {
-        data = def.fn(p) || null;
+        data = await def.fn(p) || null;
         if (key) reqCache.set(key, { at: Date.now(), data });
         if (data && def.delta) data = Object.assign({}, data, { delta: delta(def.delta(payload || {}, data), cid) });
       }
     } else {
-      data = def.fn(p) || null;
+      data = await def.fn(p) || null;
     }
     /* выдача cookie при входе / создании аккаунта; сброс при выходе */
     if (data && data.token) {

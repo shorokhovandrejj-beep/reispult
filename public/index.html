@@ -2382,6 +2382,7 @@ function renderDir() {
   }
   const emptyH = '<div class="empty"><b>Записей пока нет</b>Нажмите «+», чтобы добавить первую.</div>';
   el.innerHTML = '<div class="wrap"><div class="pghead"><h1>Справочник</h1><div class="seg">' + seg + '</div><span class="sp"></span>' +
+    (cl && can('clients_manage') ? '<button class="btn" id="dirImport"><span class="hide-m">Импорт из Excel</span><span class="show-m">Импорт</span></button>' : '') +
     (can(cl ? 'clients_manage' : 'dirs_manage') ? '<button class="btn primary" id="dirAdd">+ ' + DIR_ADD[S.refTab] + '</button>' : '') + '</div>' +
     '<div class="panel flush dtbl"><div class="tw"><table class="tbl plain"><thead><tr>' + thead + '</tr></thead><tbody>' + rows + '</tbody></table>' + (rows ? '' : emptyH) + '</div></div>' +
     '<div class="dcards">' + (cards || emptyH) + '</div>' +
@@ -2390,6 +2391,7 @@ function renderDir() {
 }
 $('#v-dir').addEventListener('click', e => {
   const t = e.target.closest('[data-t]'); if (t) { S.refTab = t.dataset.t; renderDir(); return; }
+  if (e.target.closest('#dirImport')) { openImportClients(); return; }
   if (e.target.closest('#dirAdd')) {
     const fd = FLEET_DIR[S.refTab];
     if (fd) fd.modal(null);
@@ -2422,6 +2424,113 @@ function clientModal(c) {
       closeModal(); S.cache = {}; toast('Клиент сохранён', 'ok');
     } }] });
   $('#cS', el).value = c.state; $('#cT', el).value = c.deferral_type || 'calendar'; me(el);
+}
+/* ============ Импорт из Excel: клиенты ============ */
+function openImportClients() {
+  const st = { step: 'idle', fileName: '', fileB64: '', check: null, done: null, error: '', hist: null };
+  const el = modal({ title: 'Импорт клиентов из Excel', wide: true, body: '<div id="impBody"></div>', actions: [] });
+  const box = $('#impBody', el), foot = $('.mf', el);
+  const btn = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = label; b.addEventListener('click', fn); foot.appendChild(b); };
+  const errBox = m => '<div class="err">' + esc(m) + '</div>';
+  const toB64 = buf => { const u = new Uint8Array(buf); let bin = ''; for (let i = 0; i < u.length; i += 32768) bin += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(bin); };
+  const errTable = c => '<div class="panel flush" style="margin-top:8px"><div class="tw" style="max-height:280px;overflow:auto"><table class="tbl plain"><thead><tr><th>Строка</th><th>Поле</th><th>Значение</th><th>Проблема</th></tr></thead><tbody>' +
+    c.errors.map(e => '<tr><td>' + e.row + '</td><td>' + esc(e.field) + '</td><td>' + esc(e.value || '\u2014') + '</td><td>' + esc(e.problem) + '</td></tr>').join('') + '</tbody></table></div></div>';
+
+  function draw() {
+    foot.innerHTML = '';
+    if (st.step === 'idle') {
+      box.innerHTML = '<div class="note" style="margin:0">Скачайте шаблон, заполните его клиентами \u2014 по одной строке на клиента (начиная со 2-й строки, столбцы уже готовы) \u2014 и загрузите обратно. Система проверит каждую строку и покажет проблемы <b>до</b> записи в базу. В справочник попадут только корректные строки.</div><input type="file" id="impFile" accept=".xlsx" style="display:none">';
+      btn('Скачать шаблон', '', onTemplate);
+      btn('Выбрать файл\u2026', '', () => $('#impFile', el).click());
+      btn('История импортов', 'ghost', onHistory);
+      btn('Отменить', '', () => closeModal());
+      $('#impFile', el).addEventListener('change', onFile);
+    } else if (st.step === 'checking') {
+      box.innerHTML = '<div class="note" style="margin:0">Файл: <b>' + esc(st.fileName) + '</b><br>Идёт проверка строк\u2026</div>';
+    } else if (st.step === 'checked') {
+      const c = st.check;
+      const chip = (t, n, cls) => '<span class="pill ' + (cls || '') + '">' + t + ': ' + n + '</span>';
+      box.innerHTML = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 4px">' +
+        chip('Всего строк', c.total) + chip('Корректных', c.okCount, 'ok') +
+        chip('С ошибками', c.errCount, c.errCount ? 'bad' : '') + chip('Дубликатов', c.dupCount, c.dupCount ? 'warn' : '') + '</div>' +
+        (c.errors.length ? errTable(c) : '<div class="note" style="margin:0">Ошибок нет \u2014 все строки можно записать в справочник.</div>') +
+        (c.truncated ? '<div class="note" style="margin:8px 0 0">Показаны первые ' + c.errors.length + ' проблем \u2014 остальные того же характера.</div>' : '') +
+        (c.okCount === 0 ? '<div class="err" style="margin-top:10px">Корректных строк нет. Исправьте файл и загрузите заново.</div>' : '');
+      if (c.okCount > 0) btn(c.errCount ? 'Импортировать корректные (' + c.okCount + ')' : 'Подтвердить импорт (' + c.okCount + ')', 'primary', onCommit);
+      btn('Выбрать другой файл', '', () => { st.step = 'idle'; draw(); });
+      btn('Отменить', '', () => closeModal());
+    } else if (st.step === 'importing') {
+      box.innerHTML = '<div class="note" style="margin:0">Идёт запись в справочник\u2026 Не закрывайте окно.</div>';
+    } else if (st.step === 'done') {
+      const d = st.done;
+      box.innerHTML = '<div class="note" style="margin:0"><b>Импорт завершён.</b><br>Добавлено клиентов: <b>' + d.added + '</b>.' +
+        (d.skipped ? '<br>Пропущено строк с ошибками: ' + d.skipped + ' (в базу они не записаны \u2014 исправьте их в файле и импортируйте отдельно).' : '') + '</div>';
+      btn('Готово', 'primary', () => { closeModal(); toast('Импортировано клиентов: ' + d.added, 'ok'); if (S.view === 'dir') renderDir(); });
+    } else if (st.step === 'error') {
+      box.innerHTML = errBox(st.error) + (st.fileName ? '<div class="note" style="margin:8px 0 0">Файл: ' + esc(st.fileName) + '</div>' : '');
+      btn('Выбрать другой файл', '', () => { st.step = 'idle'; draw(); });
+      btn('Отменить', '', () => closeModal());
+    } else if (st.step === 'history') {
+      const rows = st.hist;
+      if (!rows) {
+        box.innerHTML = '<div class="note" style="margin:0">Загрузка\u2026</div>';
+      } else if (!rows.length) {
+        box.innerHTML = '<div class="empty"><b>Импортов ещё не было</b>Здесь появится история: дата, кто импортировал, файл и результат.</div>';
+      } else {
+        box.innerHTML = '<div class="panel flush"><div class="tw" style="max-height:320px;overflow:auto"><table class="tbl plain"><thead><tr><th>Дата</th><th>Кто</th><th>Файл</th><th class="r">Строк</th><th class="r">Добавлено</th><th class="r">Ошибок</th></tr></thead><tbody>' +
+          rows.map(x => '<tr><td class="nw">' + fmtDT(x.at) + '</td><td>' + esc(x.actor) + '</td><td>' + esc(x.filename) + '</td><td class="r">' + x.total + '</td><td class="r">' + x.added + '</td><td class="r">' + x.errors + '</td></tr>').join('') +
+          '</tbody></table></div></div>';
+      }
+      btn('Назад', '', () => { st.step = 'idle'; draw(); });
+    }
+  }
+
+  async function onTemplate() {
+    const r = await act('importTemplate', {}, null, true);
+    if (!r.ok) { st.error = r.error || 'Не удалось создать шаблон'; st.step = 'error'; draw(); return; }
+    const bin = atob(r.data.data), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([u], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = r.data.filename || 'RUTEMO-шаблон-клиентов.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('Шаблон скачан', 'ok');
+  }
+
+  function onFile(e) {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (!/\.xlsx$/i.test(f.name)) { toast('Поддерживаются файлы .xlsx. Пересохраните файл: «Файл» \u2192 «Сохранить как» \u2192 «Книга Excel (.xlsx)».', 'err2'); return; }
+    if (f.size > 5 * 1024 * 1024) { toast('Файл больше 5 МБ. Разбейте данные на несколько файлов.', 'err2'); return; }
+    const rd = new FileReader();
+    rd.onload = () => { st.fileName = f.name; st.fileB64 = toB64(rd.result); onCheck(); };
+    rd.readAsArrayBuffer(f);
+  }
+
+  async function onCheck() {
+    st.step = 'checking'; st.check = null; draw();
+    const r = await act('importCheck', { filename: st.fileName, data: st.fileB64 }, null, true);
+    if (!r.ok) { st.error = r.error || 'Не удалось проверить файл'; st.step = 'error'; draw(); return; }
+    st.check = r.data; st.step = 'checked'; draw();
+  }
+
+  async function onCommit() {
+    st.step = 'importing'; draw();
+    const r = await act('importCommit', { filename: st.fileName, data: st.fileB64 }, 'imp', true);
+    if (!r.ok) { st.error = r.error || 'Не удалось выполнить импорт'; st.step = 'error'; draw(); return; }
+    st.done = r.data; st.step = 'done'; draw();
+  }
+
+  async function onHistory() {
+    st.step = 'history'; st.hist = null; draw();
+    const r = await act('importHistory', {}, null, true);
+    if (!r.ok) { st.error = r.error || 'Не удалось загрузить историю'; st.step = 'error'; draw(); return; }
+    if (st.step !== 'history') return; /* окно уже закрыли / ушли назад */
+    st.hist = r.data.rows || []; draw();
+  }
+
+  draw();
 }
 function logistModal(l) {
   l = l || { name: '', phone: '', email: '', state: 'active' };
