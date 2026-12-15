@@ -1157,7 +1157,8 @@ function renderQuick() {
   QF.forEach(q => { cnt[q.k] = 0; });
   S.d.trips.forEach(t => { QF.forEach(q => { if (q.fn(t, today)) cnt[q.k]++; }); });
   box.innerHTML = QF.map(q => '<button class="qb' + (S.f.quick.indexOf(q.k) >= 0 ? ' on' : '') + '" data-qf="' + q.k + '" title="' + esc(q.tip) + '">' + q.t + ' <span class="c">' + cnt[q.k] + '</span></button>').join('') +
-    '<span class="sp"></span><button class="btn ghost" id="freset">Сбросить фильтры</button>';
+    '<span class="sp"></span><button class="btn ghost" id="freset">Сбросить фильтры</button>' +
+    (can('trips_create') ? '<button class="btn ghost" id="tripImport"><span class="hide-m">Импорт из Excel</span><span class="show-m">Импорт</span></button>' : '');
 }
 let qT;
 $('#fbar').addEventListener('input', e => {
@@ -1188,6 +1189,7 @@ $('#fbar').addEventListener('click', async e => {
     }
     S.limit = PAGE; renderQuick(); renderTable(); persist(); return;
   }
+  if (id === 'tripImport') { openImport('trips'); return; }
   if (id === 'refresh') { manualRefresh(); return; }
   if (id === 'trashBtn' || id === 'trashBtn2') { trashModal(); return; }
   if (id === 'ftoggle') { S.fHide = !S.fHide; $('#fpanel').classList.toggle('hidden', S.fHide); b.textContent = S.fHide ? 'Фильтры' : 'Скрыть фильтры'; persist(); return; }
@@ -2428,7 +2430,8 @@ function clientModal(c) {
 /* ============ Импорт из Excel: клиенты и логисты ============ */
 const IMPORT_CFG = {
   clients: { title: 'Импорт клиентов из Excel', tpl: 'importTemplate', check: 'importCheck', commit: 'importCommit', fill: 'клиентами', one: 'на клиента', added: 'Добавлено клиентов: ', toast: 'Импортировано клиентов: ' },
-  logists: { title: 'Импорт логистов из Excel', tpl: 'logistTemplate', check: 'logistCheck', commit: 'logistCommit', fill: 'логистами', one: 'на логиста', added: 'Добавлено логистов: ', toast: 'Импортировано логистов: ' }
+  logists: { title: 'Импорт логистов из Excel', tpl: 'logistTemplate', check: 'logistCheck', commit: 'logistCommit', fill: 'логистами', one: 'на логиста', added: 'Добавлено логистов: ', toast: 'Импортировано логистов: ' },
+  trips: { title: 'Импорт рейсов из Excel', tpl: 'tripTemplate', check: 'tripCheck', commit: 'tripCommit', fill: 'рейсами', one: 'на рейс', added: 'Добавлено рейсов: ', toast: 'Импортировано рейсов: ' }
 };
 function openImport(kind) {
   const cfg = IMPORT_CFG[kind] || IMPORT_CFG.clients;
@@ -2444,7 +2447,7 @@ function openImport(kind) {
   function draw() {
     foot.innerHTML = '';
     if (st.step === 'idle') {
-      box.innerHTML = '<div class="note" style="margin:0">Скачайте шаблон, заполните его ' + cfg.fill + ' \u2014 по одной строке ' + cfg.one + ' (начиная со 2-й строки, столбцы уже готовы) \u2014 и загрузите обратно. Система проверит каждую строку и покажет проблемы <b>до</b> записи в базу. В справочник попадут только корректные строки.</div><input type="file" id="impFile" accept=".xlsx" style="display:none">';
+      box.innerHTML = '<div class="note" style="margin:0">Скачайте шаблон, заполните его ' + cfg.fill + ' \u2014 по одной строке ' + cfg.one + ' (начиная со 2-й строки, столбцы уже готовы) \u2014 и загрузите обратно. Система проверит каждую строку и покажет проблемы <b>до</b> записи в базу. В систему попадут только корректные строки.</div><input type="file" id="impFile" accept=".xlsx" style="display:none">';
       btn('Скачать шаблон', '', onTemplate);
       btn('Выбрать файл\u2026', '', () => $('#impFile', el).click());
       btn('История импортов', 'ghost', onHistory);

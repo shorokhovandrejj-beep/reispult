@@ -1,6 +1,7 @@
 'use strict';
 /* ============================== ИМПОРТ ИЗ EXCEL (SaaS) ==============================
    Этап 2а: КЛИЕНТЫ (Справочник → вкладка «Клиенты»), Этап 2б: ЛОГИСТЫ (Справочник → вкладка «Логисты»).
+   Этап 2в: РЕЙСЫ (Диспетчерская).
 
    Как это работает:
    1) importTemplate  — система сама генерирует .xlsx-шаблон (exceljs): лист «Данные»
@@ -22,9 +23,12 @@
 const ExcelJS = require('exceljs');
 const { db, tx } = require('../../db');
 const { AppError } = require('../apperror');
-const { newId, EMAIL_RE } = require('../util');
+const { newId, EMAIL_RE, round2 } = require('../util');
 const { nowStr } = require('../dates');
-const { log, actor } = require('../journal');
+const { log, actor, addHistory } = require('../journal');
+const { nextNumber } = require('./trips');
+const { normCity } = require('./cities');
+const { CATEGORIES } = require('../constants');
 const { cidOf } = require('../tenant');
 
 const MAX_BYTES = 5 * 1024 * 1024; /* предел размера файла: 5 МБ */
@@ -401,6 +405,220 @@ async function logistCommit(p) {
   return { id: logId, total: rows.length, added: res.valid.length, skipped: rows.length - res.valid.length };
 }
 
+/* ============================== 5в. РЕЙСЫ (Этап 2в) ============================== */
+/* Рейсы импортируются как ЧЕРНОВИКИ (тот же путь, что и createTrip):
+   номер присваивается автоматически (nextNumber), статус «Черновик»,
+   время погрузки/выгрузки по умолчанию 12:00, города попадают в справочник городов.
+   Клиент и логист ищутся по названию/ФИО в справочниках КОМПАНИИ (cid из сессии).
+   Дубликаты для рейсов не проверяются: одинаковые клиент/маршрут/даты — нормальная ситуация. */
+const TRIPCOLS = [
+  { key: 'client', title: 'Клиент *',            width: 30 },
+  { key: 'cat',    title: 'Категория',           width: 16 },
+  { key: 'logist', title: 'Логист',              width: 26 },
+  { key: 'from',   title: 'Город отправления *', width: 22 },
+  { key: 'to',     title: 'Город назначения *',  width: 22 },
+  { key: 'ldate',  title: 'Дата погрузки *',     width: 16 },
+  { key: 'udate',  title: 'Дата выгрузки *',     width: 16 },
+  { key: 'tariff', title: 'Тариф *',             width: 14 }
+];
+const parseTripsFile = p => parseXlsx(p, TRIPCOLS);
+
+function isValidDate(y, mo, d) {
+  if (mo < 1 || mo > 12 || d < 1) return false;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+/* Дата принимается в трёх видах: ячейка-дата Excel (cellText даёт ГГГГ-ММ-ДД),
+   текст «ГГГГ-ММ-ДД» и текст «ДД.ММ.ГГГГ». Возвращает ГГГГ-ММ-ДД, '' если пусто, null если неверно. */
+function parseDateAny(raw) {
+  const s = norm(raw);
+  if (!s) return '';
+  let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (m) return isValidDate(+m[1], +m[2], +m[3]) ? s : null;
+  m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s);
+  if (m) {
+    const y = +m[3], mo = +m[2], d = +m[1];
+    if (!isValidDate(y, mo, d)) return null;
+    return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+  return null;
+}
+
+async function tripTemplate() {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'RUTEMO';
+
+  const ws = wb.addWorksheet(SHEET_DATA, { views: [{ state: 'frozen', y: 1 }] });
+  ws.columns = TRIPCOLS.map(c => ({ key: c.key, width: c.width }));
+  const head = ws.getRow(1);
+  TRIPCOLS.forEach((c, i) => {
+    const cell = head.getCell(i + 1);
+    cell.value = c.title;
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5496' } };
+    cell.alignment = { vertical: 'middle', wrapText: true };
+  });
+  head.height = 22;
+  /* выпадающий список «Категория» на 2000 строк вперёд (столбец 2) */
+  for (let r = 2; r <= 2001; r++) {
+    ws.getCell(r, 2).dataValidation = { type: 'list', allowBlank: true, formulae: ['"' + CATEGORIES.join(',') + '"'], showErrorMessage: true, errorStyle: 'warning', error: 'Выберите значение из списка: ' + CATEGORIES.join(', ') + ' (или оставьте пустым)' };
+  }
+
+  const wh = wb.addWorksheet(SHEET_HELP);
+  wh.getColumn(1).width = 110;
+  const lines = [
+    'RUTEMO · Шаблон импорта рейсов',
+    '',
+    'Как заполнить:',
+    '1. Перейдите на лист «Данные» и заполняйте по одной строке на каждый рейс (начиная со 2-й строки).',
+    '2. Не переименовывайте листы и не меняйте заголовки в первой строке — по ним система находит столбцы. Лишние столбцы добавлять не нужно.',
+    '3. Поля со звёздочкой (*) обязательны: Клиент, Город отправления, Город назначения, Дата погрузки, Дата выгрузки, Тариф.',
+    '4. «Клиент» — точное название клиента из справочника (Справочник → Клиенты). Регистр букв не важен, но название должно совпадать целиком.',
+    '5. «Логист» — точное ФИО из справочника (Справочник → Логисты). Указывайте только для категории «Экспедиция»; для «Собственный» оставьте пустым.',
+    '6. «Категория» — выберите из выпадающего списка: Экспедиция (по умолчанию, если оставить пустым) или Собственный.',
+    '7. Даты — в формате ДД.ММ.ГГГГ (например, 05.03.2025). Дата выгрузки не может быть раньше даты погрузки.',
+    '8. «Тариф» — число больше 0 (можно с копейками: 35000,50).',
+    '9. Все рейсы из файла создаются со статусом «Черновик»; номер присваивается автоматически, водителя и транспорт можно назначить позже в карточке рейса.',
+    '10. Сохраните файл в формате .xlsx (MS Excel: «Файл» → «Сохранить как» → «Книга Excel (.xlsx)»; LibreOffice сохраняет .xlsx по умолчанию).',
+    '11. Вернитесь в RUTEMO: Рейсы (Диспетчерская) → «Импорт из Excel» → «Выбрать файл» → «Проверить файл».',
+    '',
+    'Пример заполнения одной строки:',
+    'Клиент: ООО «Ромашка»',
+    'Категория: Экспедиция (или Собственный)',
+    'Логист: Пётр Смирнов (только для «Экспедиция»)',
+    'Город отправления: Москва',
+    'Город назначения: Казань',
+    'Дата погрузки: 05.03.2025',
+    'Дата выгрузки: 07.03.2025',
+    'Тариф: 35000',
+    '',
+    'Важно: в систему попадут только строки без ошибок. Перед записью система покажет список проблем по каждой строке, и вы решите, что делать: исправить файл или импортировать только корректные строки.'
+  ];
+  lines.forEach((t, i) => {
+    const cell = wh.getCell(i + 1, 1);
+    cell.value = t;
+    cell.alignment = { wrapText: true, vertical: 'top' };
+    if (i === 0) cell.font = { bold: true, size: 13 };
+  });
+
+  const buf = await wb.xlsx.writeBuffer();
+  return { filename: 'RUTEMO-шаблон-рейсов.xlsx', data: Buffer.from(buf).toString('base64') };
+}
+
+function validateTrips(rows, cid) {
+  /* справочники компании (cid из сессии): ключ — название/ФИО в нижнем регистре */
+  const clients = {};
+  db.prepare('SELECT id, name, state FROM clients WHERE company_id = ?').all(cid)
+    .forEach(c => { const k = String(c.name).trim().toLowerCase(); if (k && !(k in clients)) clients[k] = c; });
+  const logists = {};
+  db.prepare('SELECT id, name, state FROM logists WHERE company_id = ?').all(cid)
+    .forEach(l => { const k = String(l.name).trim().toLowerCase(); if (k && !(k in logists)) logists[k] = l; });
+
+  const problems = [], valid = [];
+  rows.forEach(r => {
+    const v = r.vals, row = r.row;
+    const clientRaw = norm(v.client), catRaw = norm(v.cat), logistRaw = norm(v.logist);
+    const from = norm(v.from), to = norm(v.to), tariffRaw = norm(v.tariff);
+    const ld = parseDateAny(v.ldate), ud = parseDateAny(v.udate);
+    const rowErrs = [];
+
+    if (!clientRaw) rowErrs.push(errOf(row, 'Клиент', '', 'Обязательное поле: укажите название клиента из справочника.'));
+    else if (!(clientRaw.toLowerCase() in clients)) rowErrs.push(errOf(row, 'Клиент', clientRaw, 'Клиент не найден в справочнике — название должно совпадать с ним целиком (проверьте в Справочнике → Клиенты).'));
+    else if (clients[clientRaw.toLowerCase()].state === 'archived') rowErrs.push(errOf(row, 'Клиент', clientRaw, 'Клиент в архиве и недоступен для новых рейсов.'));
+
+    const cat = catRaw || CATEGORIES[0]; /* пусто → «Экспедиция» */
+    if (CATEGORIES.indexOf(cat) < 0) rowErrs.push(errOf(row, 'Категория', catRaw, 'Выберите из списка: ' + CATEGORIES.join(', ') + ' (или оставьте пустым).'));
+
+    if (logistRaw && cat === 'Собственный') rowErrs.push(errOf(row, 'Логист', logistRaw, 'Для категории «Собственный» логист не указывается — очистите это поле или выберите категорию «Экспедиция».'));
+    else if (logistRaw) {
+      const l = logists[logistRaw.toLowerCase()];
+      if (!l) rowErrs.push(errOf(row, 'Логист', logistRaw, 'Логист не найден в справочнике — ФИО должно совпадать с ним целиком (проверьте в Справочнике → Логисты).'));
+      else if (l.state === 'archived') rowErrs.push(errOf(row, 'Логист', logistRaw, 'Логист в архиве и недоступен для новых рейсов.'));
+    }
+
+    if (!from) rowErrs.push(errOf(row, 'Город отправления', '', 'Обязательное поле: укажите город отправления.'));
+    if (!to) rowErrs.push(errOf(row, 'Город назначения', '', 'Обязательное поле: укажите город назначения.'));
+
+    if (ld === null) rowErrs.push(errOf(row, 'Дата погрузки', norm(v.ldate), 'Укажите дату в формате ДД.ММ.ГГГГ, например 05.03.2025.'));
+    else if (!ld) rowErrs.push(errOf(row, 'Дата погрузки', '', 'Обязательное поле: укажите дату погрузки в формате ДД.ММ.ГГГГ.'));
+    if (ud === null) rowErrs.push(errOf(row, 'Дата выгрузки', norm(v.udate), 'Укажите дату в формате ДД.ММ.ГГГГ, например 12.03.2025.'));
+    else if (!ud) rowErrs.push(errOf(row, 'Дата выгрузки', '', 'Обязательное поле: укажите дату выгрузки в формате ДД.ММ.ГГГГ.'));
+    if (ld && ud && ud < ld) rowErrs.push(errOf(row, 'Дата выгрузки', norm(v.udate), 'Дата выгрузки не может быть раньше даты погрузки.'));
+
+    if (tariffRaw === '') rowErrs.push(errOf(row, 'Тариф', '', 'Обязательное поле: укажите тариф — число больше 0.'));
+    else {
+      const tn = Number(tariffRaw.replace(/\s/g, '').replace(',', '.'));
+      if (!isFinite(tn) || tn <= 0) rowErrs.push(errOf(row, 'Тариф', tariffRaw, 'Тариф должен быть числом больше 0, например 35000 или 35000,50.'));
+    }
+
+    if (rowErrs.length) { problems.push(...rowErrs); return; }
+
+    const cl = clients[clientRaw.toLowerCase()];
+    const lg = logistRaw ? logists[logistRaw.toLowerCase()] : null;
+    valid.push({
+      client_id: cl.id, category: cat, logist_id: lg ? lg.id : '',
+      from_city: from, to_city: to, load_date: ld, unload_date: ud,
+      tariff: round2(Number(tariffRaw.replace(/\s/g, '').replace(',', '.')))
+    });
+  });
+  return { valid: valid, problems: problems, dupCount: 0 };
+}
+
+async function tripCheck(p) {
+  const cid = cidOf(p);
+  const rows = await parseTripsFile(p);
+  if (!rows.length) throw new AppError('В файле нет ни одной заполненной строки. Заполните лист «Данные» и загрузите файл снова.');
+  const res = validateTrips(rows, cid);
+  const LIMIT = 300;
+  return {
+    total: rows.length,
+    okCount: res.valid.length,
+    errCount: rows.length - res.valid.length,
+    dupCount: res.dupCount,
+    errors: res.problems.slice(0, LIMIT),
+    truncated: res.problems.length > LIMIT
+  };
+}
+
+async function tripCommit(p) {
+  const cid = cidOf(p);
+  const rows = await parseTripsFile(p);
+  if (!rows.length) throw new AppError('В файле нет ни одной заполненной строки. Заполните лист «Данные» и загрузите файл снова.');
+  const res = validateTrips(rows, cid);
+  if (!res.valid.length) throw new AppError('Нет ни одной корректной строки — импортировать нечего. Исправьте ошибки в файле и загрузите его заново.');
+
+  const filename = String(p.filename || 'файл').slice(0, 200);
+  const logId = newId();
+  const ids = [];
+  /* одна транзакция: при любом сбое откатывается целиком */
+  tx(() => {
+    const ins = db.prepare('INSERT INTO trips (id, number, client_id, category, logist_id, from_city, to_city, load_date, unload_date, tariff, status, created_at, updated_at, load_time, unload_time, rev, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    res.valid.forEach(rec => {
+      const t = { id: newId(), number: nextNumber(cid), client_id: rec.client_id, category: rec.category,
+        logist_id: rec.logist_id, from_city: rec.from_city, to_city: rec.to_city,
+        load_date: rec.load_date, unload_date: rec.unload_date, tariff: rec.tariff,
+        status: 'Черновик', created_at: nowStr(), updated_at: nowStr(), load_time: '12:00', unload_time: '12:00', rev: 1 };
+      ins.run(t.id, t.number, t.client_id, t.category, t.logist_id, t.from_city, t.to_city, t.load_date, t.unload_date, t.tariff, t.status, t.created_at, t.updated_at, t.load_time, t.unload_time, t.rev, cid);
+      ids.push(t.id);
+      addHistory(t.id, '', 'Черновик', 'создание (импорт)');
+    });
+    /* города рейсов попадают в единый справочник городов компании (как при создании рейса) */
+    const names = new Set();
+    res.valid.forEach(rec => { [rec.from_city, rec.to_city].forEach(c => { const n = normCity(c); if (n) names.add(n); }); });
+    const have = new Set(db.prepare('SELECT name FROM cities WHERE company_id = ?').all(cid).map(x => String(x.name).toLowerCase()));
+    const insCity = db.prepare('INSERT INTO cities (id, name, company_id) VALUES (?, ?, ?)');
+    names.forEach(n => { const k = n.toLowerCase(); if (!have.has(k)) { insCity.run(newId(), n, cid); have.add(k); } });
+
+    db.prepare('INSERT INTO import_logs (id, at, actor, filename, entity, total, added, skipped, errors, status, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(logId, nowStr(), actor(), filename, 'Рейсы', rows.length, res.valid.length, rows.length - res.valid.length, rows.length - res.valid.length, 'успешно', cid);
+  });
+  log('Импорт', logId, '', 'импорт рейсов', [
+    { field: 'Рейсы', old: '', nw: res.valid.length + ' шт.' },
+    { field: 'Файл', old: '', nw: filename }
+  ]);
+  return { id: logId, total: rows.length, added: res.valid.length, skipped: rows.length - res.valid.length, ids: ids };
+}
+
 /* ============================== 6. ИСТОРИЯ ИМПОРТОВ ============================== */
 function importHistory(p) {
   const cid = cidOf(p);
@@ -408,4 +626,4 @@ function importHistory(p) {
   return { rows: rows };
 }
 
-module.exports = { clientTemplate, clientCheck, clientCommit, logistTemplate, logistCheck, logistCommit, importHistory };
+module.exports = { clientTemplate, clientCheck, clientCommit, logistTemplate, logistCheck, logistCommit, tripTemplate, tripCheck, tripCommit, importHistory };

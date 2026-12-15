@@ -54,6 +54,7 @@ const METHOD_PERM = {
   /* Импорт из Excel: клиенты и логисты (право как у соответствующего справочника) */
   importTemplate: 'clients_manage', importCheck: 'clients_manage', importCommit: 'clients_manage',
   logistTemplate: 'dirs_manage', logistCheck: 'dirs_manage', logistCommit: 'dirs_manage',
+  tripTemplate: 'trips_create', tripCheck: 'trips_create', tripCommit: 'trips_create',
   importHistory: ['clients_manage', 'dirs_manage']
 };
 
@@ -154,6 +155,9 @@ const API = {
   logistTemplate: { fn: imp.logistTemplate },
   logistCheck:    { fn: imp.logistCheck },
   logistCommit:   { fn: imp.logistCommit, write: true, delta: () => ({ logists: true }) },
+  tripTemplate:   { fn: imp.tripTemplate },
+  tripCheck:      { fn: imp.tripCheck },
+  tripCommit:     { fn: imp.tripCommit, write: true, delta: (p, r) => ({ trips: r.ids || [], cities: true }) },
   importHistory:  { fn: imp.importHistory },
   staffUpdate:        { fn: staff.staffUpdate,         write: true },
   staffBlock:         { fn: staff.staffBlock,          write: true },
