@@ -1,6 +1,6 @@
 'use strict';
 /* ============================== ИМПОРТ ИЗ EXCEL (SaaS) ==============================
-   Этап 2а: КЛИЕНТЫ (Справочник → вкладка «Клиенты»).
+   Этап 2а: КЛИЕНТЫ (Справочник → вкладка «Клиенты»), Этап 2б: ЛОГИСТЫ (Справочник → вкладка «Логисты»).
 
    Как это работает:
    1) importTemplate  — система сама генерирует .xlsx-шаблон (exceljs): лист «Данные»
@@ -47,6 +47,16 @@ const DTYPE_LIST = ['Календарных', 'Рабочих'];
 const STATE_LIST = ['Активный', 'Неактивный', 'Архив'];
 const DTYPE_MAP = { '': 'calendar', 'Календарных': 'calendar', 'Рабочих': 'working' };
 const STATE_MAP = { '': 'active', 'Активный': 'active', 'Неактивный': 'inactive', 'Архив': 'archived' };
+
+/* --- спецификация шаблона логистов (Этап 2б) --- */
+const LOGIST_COLS = [
+  { key: 'name',  title: 'ФИО *',   width: 34 },
+  { key: 'phone', title: 'Телефон', width: 22 },
+  { key: 'email', title: 'Email',   width: 28 },
+  { key: 'state', title: 'Статус',  width: 14 }
+];
+const LOGIST_STATE_LIST = ['Активный', 'Архив'];
+const LOGIST_STATE_MAP = { '': 'active', 'Активный': 'active', 'Архив': 'archived' };
 
 /* Ячейка Excel может быть не только текстом: MS Excel сам превращает введённый email
    в гиперссылку (внутри — объект {text, hyperlink}), часть текста бывает
@@ -123,7 +133,7 @@ async function clientTemplate() {
 }
 
 /* ============================== 2. РАЗБОР ФАЙЛА ============================== */
-async function parseClientsFile(p) {
+async function parseXlsx(p, cols) {
   const b64 = typeof p.data === 'string' ? p.data : '';
   if (!b64) throw new AppError('Файл не выбран.');
   const buf = Buffer.from(b64, 'base64');
@@ -140,9 +150,9 @@ async function parseClientsFile(p) {
 
   /* заголовки должны совпадать с шаблоном — иначе честная ошибка, а не молчаливый сбой */
   const headRow = ws.getRow(1).values || [];
-  const found = CLIENT_COLS.map((c, i) => norm(headRow[i + 1]));
+  const found = cols.map((c, i) => norm(headRow[i + 1]));
   const bad = [];
-  CLIENT_COLS.forEach((c, i) => { if (found[i] !== c.title) bad.push('ожидалось «' + c.title + '», в файле — «' + (found[i] || '—') + '»'); });
+  cols.forEach((c, i) => { if (found[i] !== c.title) bad.push('ожидалось «' + c.title + '», в файле — «' + (found[i] || '—') + '»'); });
   if (bad.length)
     throw new AppError('Заголовки столбцов не совпадают с шаблоном. Не меняйте первую строку — лучше скачайте шаблон заново и перенесите данные в него. Несовпадения: ' + bad.join('; ') + '.');
 
@@ -151,13 +161,15 @@ async function parseClientsFile(p) {
   for (let r = 2; r <= last; r++) {
     const vals = ws.getRow(r).values || [];
     const rec = {};
-    CLIENT_COLS.forEach((c, i) => { rec[c.key] = vals[i + 1]; });
-    if (CLIENT_COLS.every(c => norm(rec[c.key]) === '')) continue; /* пустые строки пропускаем */
+    cols.forEach((c, i) => { rec[c.key] = vals[i + 1]; });
+    if (cols.every(c => norm(rec[c.key]) === '')) continue; /* пустые строки пропускаем */
     rows.push({ row: r, vals: rec });
   }
   if (rows.length > MAX_ROWS) throw new AppError('В файле больше ' + MAX_ROWS + ' строк. Разбейте данные на несколько файлов.');
   return rows;
 }
+const parseClientsFile = p => parseXlsx(p, CLIENT_COLS);
+const parseLogistsFile = p => parseXlsx(p, LOGIST_COLS);
 
 /* ============================== 3. ПРОВЕРКА СТРОК (общая для check/commit) ============================== */
 const errOf = (row, field, value, problem) => ({ row: row, field: field, value: value, problem: problem });
@@ -257,6 +269,138 @@ async function clientCommit(p) {
   return { id: logId, total: rows.length, added: res.valid.length, skipped: rows.length - res.valid.length };
 }
 
+/* ============================== 2б. ЛОГИСТЫ ============================== */
+async function logistTemplate() {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'RUTEMO';
+
+  const ws = wb.addWorksheet(SHEET_DATA, { views: [{ state: 'frozen', y: 1 }] });
+  ws.columns = LOGIST_COLS.map(c => ({ key: c.key, width: c.width }));
+  const head = ws.getRow(1);
+  LOGIST_COLS.forEach((c, i) => {
+    const cell = head.getCell(i + 1);
+    cell.value = c.title;
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5496' } };
+    cell.alignment = { vertical: 'middle', wrapText: true };
+  });
+  head.height = 22;
+  /* выпадающий список «Статус» на 2000 строк вперёд (столбец 4) */
+  for (let r = 2; r <= 2001; r++) {
+    ws.getCell(r, 4).dataValidation = { type: 'list', allowBlank: true, formulae: ['"' + LOGIST_STATE_LIST.join(',') + '"'], showErrorMessage: true, errorStyle: 'warning', error: 'Выберите значение из списка: ' + LOGIST_STATE_LIST.join(', ') + ' (или оставьте пустым)' };
+  }
+
+  const wh = wb.addWorksheet(SHEET_HELP);
+  wh.getColumn(1).width = 110;
+  const lines = [
+    'RUTEMO · Шаблон импорта логистов',
+    '',
+    'Как заполнить:',
+    '1. Перейдите на лист «Данные» и заполняйте по одной строке на каждого логиста (начиная со 2-й строки).',
+    '2. Не переименовывайте листы и не меняйте заголовки в первой строке — по ним система находит столбцы. Лишние столбцы добавлять не нужно.',
+    '3. Поле со звёздочкой (*) обязательно: ФИО.',
+    '4. «Телефон» и «Email» необязательны; если email указан — это должен быть корректный адрес.',
+    '5. «Статус» выбирайте из выпадающего списка; если оставить пустым — будет «Активный».',
+    '6. Сохраните файл в формате .xlsx (MS Excel: «Файл» → «Сохранить как» → «Книга Excel (.xlsx)»; LibreOffice сохраняет .xlsx по умолчанию).',
+    '7. Вернитесь в RUTEMO: Справочник → Логисты → «Импорт из Excel» → «Выбрать файл» → «Проверить файл».',
+    '',
+    'Пример заполнения одной строки:',
+    'ФИО: Пётр Смирнов',
+    'Телефон: +7 912 345-67-89',
+    'Email: smirnov@company.ru',
+    'Статус: Активный (или Архив)',
+    '',
+    'Важно: в систему попадут только строки без ошибок. Перед записью система покажет список проблем по каждой строке, и вы решите, что делать: исправить файл или импортировать только корректные строки.'
+  ];
+  lines.forEach((t, i) => {
+    const cell = wh.getCell(i + 1, 1);
+    cell.value = t;
+    cell.alignment = { wrapText: true, vertical: 'top' };
+    if (i === 0) cell.font = { bold: true, size: 13 };
+  });
+
+  const buf = await wb.xlsx.writeBuffer();
+  return { filename: 'RUTEMO-шаблон-логистов.xlsx', data: Buffer.from(buf).toString('base64') };
+}
+
+function validateLogists(rows, cid) {
+  /* ФИО логистов этой компании — для проверки дубликатов со справочником */
+  const existing = new Set(db.prepare('SELECT name FROM logists WHERE company_id = ?').all(cid).map(l => String(l.name).trim().toLowerCase()));
+  const used = new Set(existing);
+  const problems = [];
+  const valid = [];
+  let dupCount = 0;
+
+  rows.forEach(r => {
+    const v = r.vals, row = r.row;
+    const name = norm(v.name), phone = norm(v.phone), email = norm(v.email), stateRaw = norm(v.state);
+    const rowErrs = [];
+
+    if (!name) rowErrs.push(errOf(row, 'ФИО', '', 'Обязательное поле: укажите ФИО логиста.'));
+    if (email && !EMAIL_RE.test(email)) rowErrs.push(errOf(row, 'Email', email, 'Некорректный email.'));
+    const state = LOGIST_STATE_MAP[stateRaw];
+    if (state === undefined) rowErrs.push(errOf(row, 'Статус', stateRaw, 'Выберите из списка: ' + LOGIST_STATE_LIST.join(', ') + ' (или оставьте пустым).'));
+
+    const rec = { name: name, phone: phone, email: email, state: state === undefined ? 'active' : state };
+
+    if (rowErrs.length) { problems.push(...rowErrs); return; } /* строка с ошибками — дальше не проверяем дубликат */
+
+    /* дубликаты: только для строк без других ошибок; совпадение ФИО без учёта регистра */
+    const key = name.toLowerCase();
+    if (used.has(key)) {
+      dupCount++;
+      const where = existing.has(key) ? 'уже есть в справочнике' : 'уже есть выше в этом файле';
+      problems.push(errOf(row, 'ФИО', name, 'Дубликат: логист с таким ФИО ' + where + '.'));
+      return;
+    }
+    used.add(key);
+    valid.push(rec);
+  });
+
+  return { valid: valid, problems: problems, dupCount: dupCount };
+}
+
+async function logistCheck(p) {
+  const cid = cidOf(p);
+  const rows = await parseLogistsFile(p);
+  if (!rows.length) throw new AppError('В файле нет ни одной заполненной строки. Заполните лист «Данные» и загрузите файл снова.');
+  const res = validateLogists(rows, cid);
+  const LIMIT = 300;
+  return {
+    total: rows.length,
+    okCount: res.valid.length,
+    errCount: rows.length - res.valid.length,
+    dupCount: res.dupCount,
+    errors: res.problems.slice(0, LIMIT),
+    truncated: res.problems.length > LIMIT
+  };
+}
+
+async function logistCommit(p) {
+  const cid = cidOf(p);
+  const rows = await parseLogistsFile(p);
+  if (!rows.length) throw new AppError('В файле нет ни одной заполненной строки. Заполните лист «Данные» и загрузите файл снова.');
+  const res = validateLogists(rows, cid);
+  if (!res.valid.length) throw new AppError('Нет ни одной корректной строки — импортировать нечего. Исправьте ошибки в файле и загрузите его заново.');
+
+  const filename = String(p.filename || 'файл').slice(0, 200);
+  const logId = newId();
+  /* одна транзакция: при любом сбое откатывается целиком */
+  tx(() => {
+    const ins = db.prepare('INSERT INTO logists (id, name, phone, email, state, company_id) VALUES (?, ?, ?, ?, ?, ?)');
+    res.valid.forEach(rec => {
+      ins.run(newId(), rec.name, rec.phone, rec.email, rec.state, cid);
+    });
+    db.prepare('INSERT INTO import_logs (id, at, actor, filename, entity, total, added, skipped, errors, status, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(logId, nowStr(), actor(), filename, 'Логисты', rows.length, res.valid.length, rows.length - res.valid.length, rows.length - res.valid.length, 'успешно', cid);
+  });
+  log('Импорт', logId, '', 'импорт логистов', [
+    { field: 'Логисты', old: '', nw: res.valid.length + ' шт.' },
+    { field: 'Файл', old: '', nw: filename }
+  ]);
+  return { id: logId, total: rows.length, added: res.valid.length, skipped: rows.length - res.valid.length };
+}
+
 /* ============================== 6. ИСТОРИЯ ИМПОРТОВ ============================== */
 function importHistory(p) {
   const cid = cidOf(p);
@@ -264,4 +408,4 @@ function importHistory(p) {
   return { rows: rows };
 }
 
-module.exports = { clientTemplate, clientCheck, clientCommit, importHistory };
+module.exports = { clientTemplate, clientCheck, clientCommit, logistTemplate, logistCheck, logistCommit, importHistory };

@@ -51,8 +51,10 @@ const METHOD_PERM = {
   staffList: 'staff_manage', staffInvite: 'staff_manage', staffUpdate: 'staff_manage',
   staffBlock: 'staff_manage', staffUnblock: 'staff_manage', staffDelete: 'staff_manage',
   staffCancelInvite: 'staff_manage', staffResendInvite: 'staff_manage',
-  /* Импорт из Excel: клиенты (право как у карточки клиента) */
-  importTemplate: 'clients_manage', importCheck: 'clients_manage', importCommit: 'clients_manage', importHistory: 'clients_manage'
+  /* Импорт из Excel: клиенты и логисты (право как у соответствующего справочника) */
+  importTemplate: 'clients_manage', importCheck: 'clients_manage', importCommit: 'clients_manage',
+  logistTemplate: 'dirs_manage', logistCheck: 'dirs_manage', logistCommit: 'dirs_manage',
+  importHistory: ['clients_manage', 'dirs_manage']
 };
 
 const app = express();
@@ -145,10 +147,13 @@ const API = {
   staffCancelInvite:  { fn: staff.staffCancelInvite,   write: true },
   staffResendInvite:  { fn: staff.staffResendInvite,   write: true },
 
-  /* --- Импорт из Excel: клиенты --- */
+  /* --- Импорт из Excel: клиенты и логисты --- */
   importTemplate: { fn: imp.clientTemplate },
   importCheck:    { fn: imp.clientCheck },
   importCommit:   { fn: imp.clientCommit, write: true, delta: () => ({ clients: true }) },
+  logistTemplate: { fn: imp.logistTemplate },
+  logistCheck:    { fn: imp.logistCheck },
+  logistCommit:   { fn: imp.logistCommit, write: true, delta: () => ({ logists: true }) },
   importHistory:  { fn: imp.importHistory },
   staffUpdate:        { fn: staff.staffUpdate,         write: true },
   staffBlock:         { fn: staff.staffBlock,          write: true },

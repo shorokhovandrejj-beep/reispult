@@ -2382,7 +2382,7 @@ function renderDir() {
   }
   const emptyH = '<div class="empty"><b>Записей пока нет</b>Нажмите «+», чтобы добавить первую.</div>';
   el.innerHTML = '<div class="wrap"><div class="pghead"><h1>Справочник</h1><div class="seg">' + seg + '</div><span class="sp"></span>' +
-    (cl && can('clients_manage') ? '<button class="btn" id="dirImport"><span class="hide-m">Импорт из Excel</span><span class="show-m">Импорт</span></button>' : '') +
+    ((cl ? can('clients_manage') : S.refTab === 'logists' && can('dirs_manage')) ? '<button class="btn" id="dirImport"><span class="hide-m">Импорт из Excel</span><span class="show-m">Импорт</span></button>' : '') +
     (can(cl ? 'clients_manage' : 'dirs_manage') ? '<button class="btn primary" id="dirAdd">+ ' + DIR_ADD[S.refTab] + '</button>' : '') + '</div>' +
     '<div class="panel flush dtbl"><div class="tw"><table class="tbl plain"><thead><tr>' + thead + '</tr></thead><tbody>' + rows + '</tbody></table>' + (rows ? '' : emptyH) + '</div></div>' +
     '<div class="dcards">' + (cards || emptyH) + '</div>' +
@@ -2391,7 +2391,7 @@ function renderDir() {
 }
 $('#v-dir').addEventListener('click', e => {
   const t = e.target.closest('[data-t]'); if (t) { S.refTab = t.dataset.t; renderDir(); return; }
-  if (e.target.closest('#dirImport')) { openImportClients(); return; }
+  if (e.target.closest('#dirImport')) { openImport(S.refTab === 'clients' ? 'clients' : 'logists'); return; }
   if (e.target.closest('#dirAdd')) {
     const fd = FLEET_DIR[S.refTab];
     if (fd) fd.modal(null);
@@ -2425,10 +2425,15 @@ function clientModal(c) {
     } }] });
   $('#cS', el).value = c.state; $('#cT', el).value = c.deferral_type || 'calendar'; me(el);
 }
-/* ============ Импорт из Excel: клиенты ============ */
-function openImportClients() {
+/* ============ Импорт из Excel: клиенты и логисты ============ */
+const IMPORT_CFG = {
+  clients: { title: 'Импорт клиентов из Excel', tpl: 'importTemplate', check: 'importCheck', commit: 'importCommit', fill: 'клиентами', one: 'на клиента', added: 'Добавлено клиентов: ', toast: 'Импортировано клиентов: ' },
+  logists: { title: 'Импорт логистов из Excel', tpl: 'logistTemplate', check: 'logistCheck', commit: 'logistCommit', fill: 'логистами', one: 'на логиста', added: 'Добавлено логистов: ', toast: 'Импортировано логистов: ' }
+};
+function openImport(kind) {
+  const cfg = IMPORT_CFG[kind] || IMPORT_CFG.clients;
   const st = { step: 'idle', fileName: '', fileB64: '', check: null, done: null, error: '', hist: null };
-  const el = modal({ title: 'Импорт клиентов из Excel', wide: true, body: '<div id="impBody"></div>', actions: [] });
+  const el = modal({ title: cfg.title, wide: true, body: '<div id="impBody"></div>', actions: [] });
   const box = $('#impBody', el), foot = $('.mf', el);
   const btn = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = label; b.addEventListener('click', fn); foot.appendChild(b); };
   const errBox = m => '<div class="err">' + esc(m) + '</div>';
@@ -2439,7 +2444,7 @@ function openImportClients() {
   function draw() {
     foot.innerHTML = '';
     if (st.step === 'idle') {
-      box.innerHTML = '<div class="note" style="margin:0">Скачайте шаблон, заполните его клиентами \u2014 по одной строке на клиента (начиная со 2-й строки, столбцы уже готовы) \u2014 и загрузите обратно. Система проверит каждую строку и покажет проблемы <b>до</b> записи в базу. В справочник попадут только корректные строки.</div><input type="file" id="impFile" accept=".xlsx" style="display:none">';
+      box.innerHTML = '<div class="note" style="margin:0">Скачайте шаблон, заполните его ' + cfg.fill + ' \u2014 по одной строке ' + cfg.one + ' (начиная со 2-й строки, столбцы уже готовы) \u2014 и загрузите обратно. Система проверит каждую строку и покажет проблемы <b>до</b> записи в базу. В справочник попадут только корректные строки.</div><input type="file" id="impFile" accept=".xlsx" style="display:none">';
       btn('Скачать шаблон', '', onTemplate);
       btn('Выбрать файл\u2026', '', () => $('#impFile', el).click());
       btn('История импортов', 'ghost', onHistory);
@@ -2463,9 +2468,9 @@ function openImportClients() {
       box.innerHTML = '<div class="note" style="margin:0">Идёт запись в справочник\u2026 Не закрывайте окно.</div>';
     } else if (st.step === 'done') {
       const d = st.done;
-      box.innerHTML = '<div class="note" style="margin:0"><b>Импорт завершён.</b><br>Добавлено клиентов: <b>' + d.added + '</b>.' +
+      box.innerHTML = '<div class="note" style="margin:0"><b>Импорт завершён.</b><br>' + cfg.added + '<b>' + d.added + '</b>.' +
         (d.skipped ? '<br>Пропущено строк с ошибками: ' + d.skipped + ' (в базу они не записаны \u2014 исправьте их в файле и импортируйте отдельно).' : '') + '</div>';
-      btn('Готово', 'primary', () => { closeModal(); toast('Импортировано клиентов: ' + d.added, 'ok'); if (S.view === 'dir') renderDir(); });
+      btn('Готово', 'primary', () => { closeModal(); toast(cfg.toast + d.added, 'ok'); if (S.view === 'dir') renderDir(); });
     } else if (st.step === 'error') {
       box.innerHTML = errBox(st.error) + (st.fileName ? '<div class="note" style="margin:8px 0 0">Файл: ' + esc(st.fileName) + '</div>' : '');
       btn('Выбрать другой файл', '', () => { st.step = 'idle'; draw(); });
@@ -2486,13 +2491,13 @@ function openImportClients() {
   }
 
   async function onTemplate() {
-    const r = await act('importTemplate', {}, null, true);
+    const r = await act(cfg.tpl, {}, null, true);
     if (!r.ok) { st.error = r.error || 'Не удалось создать шаблон'; st.step = 'error'; draw(); return; }
     const bin = atob(r.data.data), u = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([u], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = r.data.filename || 'RUTEMO-шаблон-клиентов.xlsx';
+    a.download = r.data.filename || 'RUTEMO-шаблон.xlsx';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     toast('Шаблон скачан', 'ok');
@@ -2510,14 +2515,14 @@ function openImportClients() {
 
   async function onCheck() {
     st.step = 'checking'; st.check = null; draw();
-    const r = await act('importCheck', { filename: st.fileName, data: st.fileB64 }, null, true);
+    const r = await act(cfg.check, { filename: st.fileName, data: st.fileB64 }, null, true);
     if (!r.ok) { st.error = r.error || 'Не удалось проверить файл'; st.step = 'error'; draw(); return; }
     st.check = r.data; st.step = 'checked'; draw();
   }
 
   async function onCommit() {
     st.step = 'importing'; draw();
-    const r = await act('importCommit', { filename: st.fileName, data: st.fileB64 }, 'imp', true);
+    const r = await act(cfg.commit, { filename: st.fileName, data: st.fileB64 }, 'imp', true);
     if (!r.ok) { st.error = r.error || 'Не удалось выполнить импорт'; st.step = 'error'; draw(); return; }
     st.done = r.data; st.step = 'done'; draw();
   }
